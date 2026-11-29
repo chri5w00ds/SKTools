@@ -144,6 +144,7 @@ end
 -- a quest opened straight away (an NPC with just the one quest: no list to take the level from):
 -- asked of the game by its ID, then read from its link (|Hquest:<id>:<level>|h)
 local missLogged = {}
+local loadAsked = {}                -- [questID] = true: the game asked to load it once
 local function AskLevel(id)
     if type(id) ~= "number" or id <= 0 then return nil end
     local Q = _G.C_QuestLog
@@ -165,6 +166,14 @@ local function TagDetail()
     local id = Ask(_G.GetQuestID)
     local title = Ask(_G.GetTitleText)
     local level = (id and seenByID[id]) or (title and seenByTitle[title]) or AskLevel(id)
+    -- not known yet: the game may not have loaded the quest's details; asked to, and tried again
+    -- when it has (QUEST_DATA_LOAD_RESULT)
+    local Q = _G.C_QuestLog
+    if not level and id and Q and Q.RequestLoadQuestByID and not loadAsked[id] then
+        loadAsked[id] = true
+        pcall(Q.RequestLoadQuestByID, id)
+        return
+    end
     if not level and id and not missLogged[id] and ns.LogAdd then
         missLogged[id] = true
         ns.LogAdd("quest levels", { ("no level for quest %s (%s): the game gave none by its ID or link"):format(tostring(id), tostring(title)) })
@@ -178,10 +187,10 @@ end
 
 local f = CreateFrame("Frame")
 f:RegisterEvent("PLAYER_LOGIN")
-for _, e in ipairs({ "GOSSIP_SHOW", "QUEST_GREETING", "QUEST_DETAIL", "QUEST_PROGRESS", "QUEST_COMPLETE" }) do
+for _, e in ipairs({ "GOSSIP_SHOW", "QUEST_GREETING", "QUEST_DETAIL", "QUEST_PROGRESS", "QUEST_COMPLETE", "QUEST_DATA_LOAD_RESULT" }) do
     pcall(f.RegisterEvent, f, e)
 end
-f:SetScript("OnEvent", function(_, event)
+f:SetScript("OnEvent", function(_, event, ...)
     if event == "PLAYER_LOGIN" then
         local root = ns.InitDB().range
         root.questLevels = root.questLevels or {}
@@ -197,6 +206,11 @@ f:SetScript("OnEvent", function(_, event)
         LearnGossip()
         HookGossip()
         if On() then C_Timer.After(0, TagOpenGossip) end
+    elseif event == "QUEST_DATA_LOAD_RESULT" then
+        -- a quest the page asked about has loaded: its title again, if that page is still open
+        local id = ...
+        local cur = Ask(_G.GetQuestID)
+        if id and cur == id then C_Timer.After(0, TagDetail) end
     elseif event == "QUEST_GREETING" then
         C_Timer.After(0, TagGreeting)
     else

@@ -672,10 +672,12 @@ Redraw = function()
 end
 
 ----------------------------------------------------------------------
--- The game's own tracker steps aside while ours is on, and comes back when ours is off. The game
--- shows it again whenever it updates (a quest accepted, say) and puts it back in its place, so it
--- is not moved anywhere: each time it shows, it is hidden again. Hiding it is not allowed in a
--- fight, so then it is only made see-through, and hidden once the fight is over.
+-- The game's own tracker steps aside while ours is on, and comes back when ours is off: it is made
+-- fully see-through, never hidden. Hiding it ran the game's own hide code under SKTools' name, which
+-- left the game's quest markers "touched" - and in the next fight the game blocked them
+-- (SetPassThroughButtons) and blamed SKTools, dozens of times a fight. Changing how see-through it
+-- is runs none of the game's code. The game shows it again whenever it updates: each time, see-
+-- through again.
 ----------------------------------------------------------------------
 
 local wantHidden = false
@@ -694,15 +696,13 @@ end
 local function Fighting() return InCombatLockdown and InCombatLockdown() end
 
 local function Apply(f)
-    if ns.Touch then ns.Touch("quest tracker: " .. (wantHidden and "hid" or "showed") .. " the game's tracker" .. (Fighting() and " (see-through only, in a fight)" or "")) end
-    if wantHidden then
-        pcall(f.SetAlpha, f, 0)                        -- allowed even in a fight
+    local want = wantHidden and 0 or 1
+    if (f:GetAlpha() or 1) == want then return end
+    pcall(f.SetAlpha, f, want)                         -- runs none of the game's code; fine in a fight
+    -- (an older SKTools may have hidden it this session: shown again only out of a fight)
+    if not wantHidden and hiddenByUs[f] then
         if Fighting() then pendingBlizzard = true; return end
-        if f:IsShown() then hiddenByUs[f] = true; pcall(f.Hide, f) end
-    else
-        pcall(f.SetAlpha, f, 1)
-        if Fighting() then pendingBlizzard = true; return end
-        if hiddenByUs[f] then hiddenByUs[f] = nil; pcall(f.Show, f) end
+        hiddenByUs[f] = nil; pcall(f.Show, f)
     end
 end
 
@@ -718,7 +718,7 @@ local function SetGameTracker(hide)
         Apply(f)
     end
     state.blizzard = (pendingBlizzard and "waiting for the fight to end; " or "")
-        .. (hide and "the game's tracker hidden" or "the game's tracker shown")
+        .. (hide and "the game's tracker see-through" or "the game's tracker shown")
 end
 
 ----------------------------------------------------------------------

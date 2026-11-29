@@ -30,6 +30,8 @@ local atan2 = math.atan2 or _G.atan2
 
 ns.BOX_DEFAULTS = {
     enabled     = true,
+    dayMap      = true,         -- a left-click on the minimap's day/night button opens the world map
+    dayMapBerry = false,        -- (Berry Mode keeps its own on / off, off until turned on)
     detached    = false,        -- true: free-standing box, anywhere on screen
     locked      = false,        -- detached: stop the box being dragged by mistake
     size        = 32,           -- button size in the box, px
@@ -784,6 +786,15 @@ local DO = {
 
 ns.ButtonBox = {
     Settings = function() return db end,
+    DayMapOn = function()
+        if not db then return false end
+        if ns.BerryMode() then return db.dayMapBerry == true end
+        return db.dayMap ~= false
+    end,
+    SetDayMapOn = function(v)
+        if not db then return end
+        if ns.BerryMode() then db.dayMapBerry = v and true or false else db.dayMap = v and true or false end
+    end,
     Do = function(action) local f = DO[action]; if f then f() end end,
     ClickKey = ClickKey,
     Apply = function() Apply() end,
@@ -877,6 +888,7 @@ f:SetScript("OnEvent", function(_, event)
         local root = ns.InitDB().buttonBox
         DeepFill(root, ns.BOX_DEFAULTS)
         db = root
+        ns.ButtonBox.HookDayNight()
         local ok, err = pcall(Build)
         if not ok then ns.Print("|cffff5555button box error:|r " .. tostring(err)) return end
         Apply()
@@ -893,3 +905,72 @@ f:SetScript("OnEvent", function(_, event)
         Rescan()
     end
 end)
+
+----------------------------------------------------------------------
+-- The minimap's day/night button (it does nothing of its own): a left-click opens the world map.
+-- Not in a fight - the map opened from an addon mid-fight makes the game block its quest markers -
+-- so then it opens once the fight is over.
+----------------------------------------------------------------------
+do
+    local hooked, mapAfterFight = false, false
+    local function OpenMap()
+        if ns.Touch then ns.Touch("button box: opened the world map (day/night button)") end
+        if _G.ToggleWorldMap then pcall(ToggleWorldMap)
+        elseif _G.WorldMapFrame and ShowUIPanel then pcall(ShowUIPanel, WorldMapFrame) end
+    end
+    -- the day/night button: the game's GameTimeFrame (or its place on the minimap cluster)
+    local function Button()
+        local b = _G.GameTimeFrame
+        if type(b) ~= "table" and type(_G.MinimapCluster) == "table" then b = _G.MinimapCluster.GameTimeFrame end
+        if type(b) == "table" and b.HookScript then return b end
+    end
+    local lastClick = 0
+    local function Clicked(button)
+        if button ~= "LeftButton" or not ns.ButtonBox.DayMapOn() then return end
+        local now = GetTime()
+        if now - lastClick < 0.3 then return end          -- one click can come as OnClick and OnMouseUp
+        lastClick = now
+        if InCombatLockdown and InCombatLockdown() then
+            mapAfterFight = true
+            ns.Print("the map opens when the fight is over.")
+            return
+        end
+        OpenMap()
+    end
+    function ns.ButtonBox.HookDayNight()
+        local b = Button()
+        if hooked or not b then return end
+        hooked = true
+        if b.EnableMouse then b:EnableMouse(true) end
+        -- a button reports clicks as OnClick (once it listens for them), any frame as OnMouseUp
+        if b.RegisterForClicks then pcall(b.RegisterForClicks, b, "LeftButtonUp") end
+        if b.HasScript and b:HasScript("OnClick") then b:HookScript("OnClick", function(_, button) Clicked(button) end) end
+        b:HookScript("OnMouseUp", function(_, button) Clicked(button) end)
+    end
+    -- for /skt debug daynight: what the hook found, and what frame is under the mouse right now
+    function ns.ButtonBox.DayNightDebug(out)
+        local b = Button()
+        out(("day/night button: %s, hooked %s, shown %s, mouse %s, map opening %s"):format(
+            b and (b:GetName() or "(no name)") or "not found", tostring(hooked),
+            tostring(b and b:IsShown()), tostring(b and b.IsMouseEnabled and b:IsMouseEnabled()),
+            ns.ButtonBox.DayMapOn() and "on" or "off"))
+        local foci = (_G.GetMouseFoci and GetMouseFoci()) or (_G.GetMouseFocus and { GetMouseFocus() }) or {}
+        for i, fr in ipairs(foci) do
+            local name = fr.GetName and fr:GetName()
+            local parent = fr.GetParent and fr:GetParent()
+            out(("under the mouse %d: %s (parent %s)"):format(i, tostring(name or fr:GetObjectType()),
+                tostring(parent and (parent:GetName() or parent:GetObjectType()) or "none")))
+        end
+        if #foci == 0 then out("under the mouse: nothing (hover the sun / moon, then type the command)") end
+    end
+    -- made later than login on some clients: tried again as the game loads its parts
+    local f3 = CreateFrame("Frame")
+    f3:RegisterEvent("ADDON_LOADED"); f3:RegisterEvent("PLAYER_ENTERING_WORLD")
+    f3:SetScript("OnEvent", function() if not hooked then ns.ButtonBox.HookDayNight() end end)
+    local f2 = CreateFrame("Frame")
+    f2:RegisterEvent("PLAYER_REGEN_ENABLED")
+    f2:SetScript("OnEvent", function()
+        if mapAfterFight then mapAfterFight = false; OpenMap() end
+    end)
+end
+

@@ -141,7 +141,7 @@ end
 local function AllStacks() return STACKS[PlayerClass() or ""] or {} end
 local SKILLS = STACKS.DRUID[1].skills          -- replaced at login by the player's class stack
 local BITE  = { key = "bite",  id = 22568, name = "Ferocious Bite", fallbackIcon = "Interface\\Icons\\Ability_Druid_FerociousBite" }
-local SHIFT = { key = "shift", id = nil,   name = "Shifting Power",  fallbackIcon = "Interface\\Icons\\Spell_Nature_WispSplode" }
+local SHIFT = { key = "shift", id = nil,   name = "Shifting Power",  cooldown = true, fallbackIcon = "Interface\\Icons\\Spell_Nature_WispSplode" }
 local STACK_GAP, OWN_GAP = 2, 4          -- Shred to Claw, and the icons to the combo points
 local ownX, ownBite = -40, 38          -- column and Bite size on our own plates
 local ownRBite = 38                       -- the right side's big icon size
@@ -236,7 +236,7 @@ local finHolder, fin            -- the finisher icon, to the left of the health 
 -- size of the icon runs from threshold - 1 to threshold; the icon sits in a frame clipped to the
 -- bar's fill, so it is all there when the fill is full and none of it otherwise. The game fills the
 -- bar from the hidden value; the addon never reads it.
-local function Gate(icon, holder, value, at)
+local function Gate(icon, holder, value, at, lvl)
     if value == nil then
         -- open: the icon back on its holder, as always
         if icon.gateClip and icon:GetParent() == icon.gateClip then
@@ -256,13 +256,14 @@ local function Gate(icon, holder, value, at)
         pcall(clip.SetClipsChildren, clip, true)
         icon.gateBar, icon.gateClip = bar, clip
     end
-    icon.gateClip:SetFrameLevel(holder:GetFrameLevel() + 1)
+    icon.gateClip:SetFrameLevel(holder:GetFrameLevel() + (lvl or 2))
     if icon:GetParent() ~= icon.gateClip then icon:SetParent(icon.gateClip); icon:SetAllPoints(holder) end
     icon.gateBar:SetMinMaxValues((at or 1) - 1, at or 1)
     if not pcall(icon.gateBar.SetValue, icon.gateBar, value) then icon.gateBar:SetValue(at or 1) end
     icon.gated = true
 end
 local finInfo = {}              -- what the last finisher check saw (for the debug print)
+local ShiftGateAt               -- (below)
 -- Blizzard's crowd-control icon (plate.UnitFrame.AurasFrame.CrowdControlListFrame) sits right
 -- under the level badge, where Claw goes. Same handling as the hunter crescent: moved beside the
 -- icons while they show, re-applied every tick because Blizzard re-anchors it, and handed back
@@ -663,6 +664,21 @@ local function ShiftGain()
     return nil, "not found in the spell text"
 end
 
+-- the energy from which Shifting Power gets you to full (for when the energy itself is hidden), and
+-- whether its cooldown is hidden too; nil when it can't be used
+function ShiftGateAt(maxE)
+    if db.finShift == false or not Known(SHIFT) then return nil end
+    local usable = Usable(SHIFT)
+    if usable == false then return nil end
+    local cd = OnCooldown(SHIFT)
+    if cd == true then return nil end
+    local gain = ShiftGain()
+    if not gain then return nil end
+    local gcd = GcdSeconds(SHIFT)
+    local at = math.ceil(maxE - gain - EnergyRegen() * gcd)
+    return math.max(1, at), cd == nil
+end
+
 -- "bite", "shift" or nil, and why
 local function Finisher()
     wipe(finInfo)
@@ -673,12 +689,18 @@ local function Finisher()
     -- gate the game opens at full energy (see Gate), without the addon reading the number
     if combo and maxE and energy == nil then
         if combo < need then return nil, combo .. " of " .. need .. " combo points" end
-        if db.finBite == false then return nil, "energy hidden, and Bite is switched off" end
-        if not Known(BITE) then return nil, "Ferocious Bite is not learned" end
         local ok, raw = pcall(UnitPower, "player", EnergyType())
         if not ok or raw == nil then return nil, "energy unknown" end
-        finInfo.gate, finInfo.gateAt = raw, maxE
-        return "bite", combo .. " combo points; shown at full energy (energy hidden: the game decides)"
+        local biteOk = db.finBite ~= false and Known(BITE)
+        -- Shifting Power: from the energy at which it gets you to full (worked out without the
+        -- energy itself), shown under Bite - the game reveals each at its own level
+        local shiftAt, cdHidden = ShiftGateAt(maxE)
+        if not biteOk and not shiftAt then return nil, "energy hidden; Bite off or not learned, Shifting Power not possible" end
+        finInfo.gate, finInfo.gateAt = raw, biteOk and maxE or (maxE + 1000)   -- (Bite off: never revealed)
+        finInfo.shiftGate, finInfo.shiftAt, finInfo.shiftCdHidden = shiftAt and raw or nil, shiftAt, cdHidden
+        return "bite", combo .. " combo points; energy hidden, the game decides: "
+            .. (shiftAt and ("Shifting Power from " .. shiftAt .. " energy, ") or "")
+            .. (biteOk and ("Bite at " .. maxE) or "no Bite")
     end
     if not (combo and energy and maxE) then return nil, "combo points or energy are hidden by the game" end
     if combo < need then return nil, combo .. " of " .. need .. " combo points" end
@@ -898,6 +920,26 @@ local function Paint(f, ready)
     end
 end
 
+-- Shifting Power under a big icon, while the energy is hidden: revealed from its own level up, the
+-- Bite icon above it revealed at full energy (an icon of its own, made the first time it is wanted)
+local function Under(big, holder, value, at, cdHidden)
+    if value == nil then
+        if big.under then big.under:Hide() end
+        return
+    end
+    if not big.under then
+        big.under = MakeIcon(SHIFT, holder)
+        big.under:SetAllPoints(holder)
+    end
+    local u = big.under
+    u.skill = SHIFT
+    Gate(u, holder, value, at, 1)
+    Paint(u, true)
+    if cdHidden then AlphaFromCooldown(u) end
+    u:Show()
+end
+
+
 ----------------------------------------------------------------------
 -- Placement and the update tick
 ----------------------------------------------------------------------
@@ -1077,7 +1119,9 @@ local function Update()
     local gateL, gateAtL = finInfo.gate, finInfo.gateAt      -- set by Finisher() when energy is hidden
     fin.kind, fin.why = kind, fwhy
     fin.wanted = kind ~= nil
+    local shiftL, shiftAtL, shiftCdL = finInfo.shiftGate, finInfo.shiftAt, finInfo.shiftCdHidden
     Gate(fin, finHolder, (kind == "bite") and gateL or nil, gateAtL)
+    Under(fin, finHolder, (kind == "bite" and not previewing) and shiftL or nil, shiftAtL, shiftCdL)
     if fin.wanted then
         fin.skill = (kind == "shift") and SHIFT or (kind == "skill") and bigSkill or BITE
         Paint(fin, true)
@@ -1103,10 +1147,12 @@ local function Update()
     local cb = sktools and SlotValue(st, "cb") or NONE
     cfin.wanted, cfin.why, cfin.kind = false, sktools and "no skill chosen" or "only on SKTools plates", nil
     Gate(cfin, cfinHolder, nil)
+    Under(cfin, cfinHolder, nil)
     if cb ~= NONE then
         local ck, cwhy, csk = BigKind(cb)
         cfin.why, cfin.kind = cwhy, ck
         Gate(cfin, cfinHolder, (ck == "bite") and finInfo.gate or nil, finInfo.gateAt)
+        Under(cfin, cfinHolder, (ck == "bite" and not previewing) and finInfo.shiftGate or nil, finInfo.shiftAt, finInfo.shiftCdHidden)
         if ck then
             cfin.wanted = true
             cfin.skill = (ck == "shift") and SHIFT or (ck == "skill") and csk or BITE
@@ -1402,6 +1448,7 @@ ns.Feral = {
         local kind, why = "", ""
         if db then kind, why = Finisher() end
         print(("  finisher: %s (%s)"):format(kind or "nothing", tostring(why)))
+        if finInfo.shiftAt then print(("    energy hidden: Shifting Power shown from %d energy%s"):format(finInfo.shiftAt, finInfo.shiftCdHidden and " (its cooldown hidden: the game fades it)" or "")) end
         print(("  big icons now: left %s (%s); right %s (%s)"):format(tostring(fin and fin.kind or "nothing"), tostring(fin and fin.why),
             tostring(rfin and rfin.wanted and rfin.skill and rfin.skill.name or "nothing"), tostring(rfin and rfin.why)))
         local function N(v) if v == nil then return "hidden/unknown" end return tostring(v) end

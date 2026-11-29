@@ -66,6 +66,12 @@ local function Build(panel)
     panel:Add(W.Check(panel, "Close when the mouse leaves",
         function() return db().autoClose end,
         function(v) db().autoClose = v end, CW), C1, -106)
+    local dn = panel:Add(W.Check(panel, "Day/night button opens the map",
+        function() return ns.ButtonBox.DayMapOn() end,
+        function(v) ns.ButtonBox.SetDayMapOn(v) end, CW), C1, -130)
+    dn.tooltip = "Left-click the sun / moon button on the minimap to open the world map (it does nothing of its "
+        .. "own). In a fight the map opens once the fight is over. "
+        .. "Berry Mode keeps its own on / off for this (off until you turn it on)."
 
     panel:Add(W.Button(panel, "Open / close box", 104, function()
         B.Toggle()

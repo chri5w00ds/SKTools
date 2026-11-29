@@ -142,6 +142,7 @@ local function Gradient(tex, c, lift)
     if not ok then tex:SetVertexColor(c[1], c[2], c[3], 1) end
 end
 
+local SnapHair                  -- (further down: every thin line, one screen pixel)
 local function Lines(frame, r, g, b, a, t)
     local l = {}
     for i = 1, 4 do l[i] = frame:CreateTexture(nil, "OVERLAY"); l[i]:SetColorTexture(r, g, b, a) end
@@ -150,6 +151,22 @@ local function Lines(frame, r, g, b, a, t)
     l[3]:SetPoint("TOPLEFT"); l[3]:SetPoint("BOTTOMLEFT"); l[3]:SetWidth(t)
     l[4]:SetPoint("TOPRIGHT"); l[4]:SetPoint("BOTTOMRIGHT"); l[4]:SetWidth(t)
     return l
+end
+
+-- one physical screen pixel, in a frame's own units. Thin lines are sized from this (SnapHair), so
+-- at any plate scale (say 75%) a line stays exactly 1 px instead of being rounded to 0, 1 or 2 px
+-- depending on where the plate happens to sit - which made lines flicker and look uneven as it moved.
+local function PixelOf(frame)
+    local factor
+    if PixelUtil and PixelUtil.GetPixelToUIUnitFactor then factor = PixelUtil.GetPixelToUIUnitFactor() end
+    if type(factor) ~= "number" or factor <= 0 then
+        local ph
+        if GetPhysicalScreenSize then ph = select(2, GetPhysicalScreenSize()) end
+        factor = (type(ph) == "number" and ph > 0) and (768 / ph) or 1
+    end
+    local es = frame and frame.GetEffectiveScale and frame:GetEffectiveScale() or 1
+    if type(es) ~= "number" or es <= 0 then es = 1 end
+    return factor / es
 end
 
 local function Text(parent, size, justify)
@@ -506,12 +523,15 @@ local function Create(plate)
         l:SetColorTexture(1, 1, 1, 0.9)
         sw.lines[i] = l
     end
-    local T = 1
-    local L = sw.lines
-    L[1]:SetPoint("BOTTOMLEFT", sw, "TOPLEFT", -T, 0); L[1]:SetPoint("BOTTOMRIGHT", sw, "TOPRIGHT", T, 0); L[1]:SetHeight(T)
-    L[2]:SetPoint("TOPLEFT", sw, "BOTTOMLEFT", -T, 0); L[2]:SetPoint("TOPRIGHT", sw, "BOTTOMRIGHT", T, 0); L[2]:SetHeight(T)
-    L[3]:SetPoint("TOPRIGHT", sw, "TOPLEFT", 0, 0); L[3]:SetPoint("BOTTOMRIGHT", sw, "BOTTOMLEFT", 0, 0); L[3]:SetWidth(T)
-    L[4]:SetPoint("TOPLEFT", sw, "TOPRIGHT", 0, 0); L[4]:SetPoint("BOTTOMLEFT", sw, "BOTTOMRIGHT", 0, 0); L[4]:SetWidth(T)
+    sw.place = function(T)          -- T: one screen pixel (see SnapHair)
+        local L = sw.lines
+        for i = 1, 4 do L[i]:ClearAllPoints() end
+        L[1]:SetPoint("BOTTOMLEFT", sw, "TOPLEFT", -T, 0); L[1]:SetPoint("BOTTOMRIGHT", sw, "TOPRIGHT", T, 0); L[1]:SetHeight(T)
+        L[2]:SetPoint("TOPLEFT", sw, "BOTTOMLEFT", -T, 0); L[2]:SetPoint("TOPRIGHT", sw, "BOTTOMRIGHT", T, 0); L[2]:SetHeight(T)
+        L[3]:SetPoint("TOPRIGHT", sw, "TOPLEFT", 0, 0); L[3]:SetPoint("BOTTOMRIGHT", sw, "BOTTOMLEFT", 0, 0); L[3]:SetWidth(T)
+        L[4]:SetPoint("TOPLEFT", sw, "TOPRIGHT", 0, 0); L[4]:SetPoint("BOTTOMLEFT", sw, "BOTTOMRIGHT", 0, 0); L[4]:SetWidth(T)
+    end
+    sw.place(1)
     -- the marker: a tall faceted diamond, its centre raised towards you (Media\SwingDiamond.tga, 64x128),
     -- drawn smooth and free of the pixel grid so it glides rather than steps
     sw.pip = sw:CreateTexture(nil, "OVERLAY")
@@ -668,11 +688,60 @@ ReadoutSize = function(h, fontSize)
     return math.max(7, math.min((fontSize or 11) - 1, math.floor((h - 6) / 1.15)))
 end
 
+-- every thin line on a plate, one screen pixel thick whatever the plate's scale (see PixelOf)
+SnapHair = function(pl)
+    local u = PixelOf(pl.frame)
+    pl.hairPx = u
+    local function Group(lines, n)
+        if not lines then return end
+        local t = n * u
+        if lines[1] then lines[1]:SetHeight(t) end
+        if lines[2] then lines[2]:SetHeight(t) end
+        if lines[3] then lines[3]:SetWidth(t) end
+        if lines[4] then lines[4]:SetWidth(t) end
+    end
+    local lv = pl.lv
+    Group(lv and lv.lines, 1)
+    Group(lv and lv.gcd and lv.gcd.ring and lv.gcd.ring.lines, 2)
+    Group(pl.kill and pl.kill.lines, 1)
+    Group(pl.loot and pl.loot.lines, 1)
+    Group(pl.cast and pl.cast.lines, 1)
+    if pl.swing and pl.swing.place then pl.swing.place(u) end
+    for _, t in ipairs({ pl.outline, pl.berryEdge }) do
+        local parent = t and t:GetParent()
+        if parent then
+            t:ClearAllPoints()
+            t:SetPoint("TOPLEFT", parent, "TOPLEFT", -u, u); t:SetPoint("BOTTOMRIGHT", parent, "BOTTOMRIGHT", u, -u)
+        end
+    end
+    -- the 30-yard brackets: a 1 px coloured L in a 3 px dark one, 3 px in from each corner
+    local r = lv and lv.r30
+    if r and r.size then
+        local lw, h = r.size[1], r.size[2]
+        local inset, t = 3 * u, u
+        local arm = math.max(4 * u, math.floor(math.min(lw, h) * 0.32 / u) * u)
+        local corners = { { "TOPLEFT", 1, -1 }, { "TOPRIGHT", -1, -1 }, { "BOTTOMLEFT", 1, 1 }, { "BOTTOMRIGHT", -1, 1 } }
+        for c, k in ipairs(corners) do
+            local pt, sx, sy = k[1], k[2], k[3]
+            for j = 0, 1 do                              -- the arm along the side, then the arm down / up
+                local i = (c - 1) * 2 + j + 1
+                local w2, h2 = (j == 0) and arm or t, (j == 0) and t or arm
+                local lit, dark = r.lit[i], r.dark[i]
+                lit:ClearAllPoints(); lit:SetPoint(pt, r, pt, sx * inset, sy * inset); lit:SetSize(w2, h2)
+                dark:ClearAllPoints(); dark:SetPoint(pt, r, pt, sx * (inset - u), sy * (inset - u)); dark:SetSize(w2 + 2 * u, h2 + 2 * u)
+            end
+        end
+    end
+end
+
 local function Layout(pl)
     local w, h = db.width, db.height
     local f = pl.frame
     f:ClearAllPoints()
-    f:SetPoint("CENTER", pl.plate, "CENTER", db.x, db.y)
+    -- the level box and the bar centred together over the mob: the bar moves right by half of what
+    -- hangs off its left end (the box and the gap to it)
+    local hang = ((db.levelWidth or 34) + (db.levelGap or 0)) / 2
+    f:SetPoint("CENTER", pl.plate, "CENTER", db.x + hang, db.y)
     f:SetSize(w, h)
 
     -- the elite dragon, when the mob has one, stands where the name starts and moves the name right
@@ -708,22 +777,12 @@ local function Layout(pl)
         local r = lv.r30
         r:ClearAllPoints(); r:SetPoint("TOPLEFT", lv, "TOPLEFT", 0, 0); r:SetSize(lw, h)
         r:SetFrameLevel(lv:GetFrameLevel() + 4)
-        local inset, t = 3, 1                       -- a 1 px line in a 3 px dark outline
-        local arm = math.max(4, math.floor(math.min(lw, h) * 0.32))
-        local corners = { { "TOPLEFT", 1, -1 }, { "TOPRIGHT", -1, -1 }, { "BOTTOMLEFT", 1, 1 }, { "BOTTOMRIGHT", -1, 1 } }
-        for c, k in ipairs(corners) do
-            local pt, sx, sy = k[1], k[2], k[3]
-            for j = 0, 1 do                              -- the arm along the side, then the arm down / up
-                local i = (c - 1) * 2 + j + 1
-                local w2, h2 = (j == 0) and arm or t, (j == 0) and t or arm
-                local lit, dark = r.lit[i], r.dark[i]
-                lit:ClearAllPoints(); lit:SetPoint(pt, r, pt, sx * inset, sy * inset); lit:SetSize(w2, h2)
-                dark:ClearAllPoints(); dark:SetPoint(pt, r, pt, sx * (inset - 1), sy * (inset - 1)); dark:SetSize(w2 + 2, h2 + 2)
-            end
-        end
+        r.size = { lw, h }
         local c = db.range30Color or { 0.5, 0.83, 1 }
         for i = 1, 8 do r.lit[i]:SetColorTexture(c[1], c[2], c[3], 1) end
     end
+    SnapHair(pl)
+    local small
     local small = math.max(8, db.fontSize - 1)        -- the level number and the cast timer
     lv.text:ClearAllPoints(); lv.text:SetPoint("CENTER", lv, "LEFT", lw / 2, 0)
     lv.text:SetWidth(lw - 2)
@@ -814,7 +873,12 @@ local function ApplyScale(pl)
         want = (pl.wantScale or 1) / ps
         pl.stable = 0
     end
-    if pl.frame:GetScale() ~= want then pl.frame:SetScale(want) end
+    if pl.frame:GetScale() ~= want then
+        pl.frame:SetScale(want)
+        -- its size on screen changed (target enlargement, UI scale): the thin lines again
+        local u = PixelOf(pl.frame)
+        if pl.hairPx ~= u then SnapHair(pl) end
+    end
 end
 
 -- the level number in the game's own colours, by how far the mob is from your level: red 5 or more
