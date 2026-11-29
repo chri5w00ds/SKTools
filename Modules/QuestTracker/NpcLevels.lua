@@ -1,7 +1,8 @@
 --[[-------------------------------------------------------------------------
   SKTools - quest levels in NPC dialogs
 
-  "[12] " before each quest's name, the number in the tracker's colours, where an NPC offers or takes quests: the
+  "[12] " before each quest's name, the number in the tracker's colours,
+  (a quest an NPC opens straight away - its only one - is asked of the game by its ID), where an NPC offers or takes quests: the
   gossip list, the greeting list of an NPC with several quests, and the
   title of the quest's own page (carried over from the list it was clicked
   in). The text stays the game's; only the level goes in front. Quests tab;
@@ -140,6 +141,21 @@ end
 -- The quest's own page: its title, with the level from the list it came from
 ----------------------------------------------------------------------
 
+-- a quest opened straight away (an NPC with just the one quest: no list to take the level from):
+-- asked of the game by its ID, then read from its link (|Hquest:<id>:<level>|h)
+local missLogged = {}
+local function AskLevel(id)
+    if type(id) ~= "number" or id <= 0 then return nil end
+    local Q = _G.C_QuestLog
+    local lv = Q and Ask(Q.GetQuestDifficultyLevel, id)
+    if type(lv) == "number" and lv > 0 then return lv end
+    for _, fn in ipairs({ _G.GetQuestLink, Q and Q.GetQuestLink }) do
+        local link = Ask(fn, id)
+        local n = type(link) == "string" and tonumber(link:match("|Hquest:%d+:(%-?%d+)"))
+        if n and n > 0 then return n end
+    end
+end
+
 local function TagDetail()
     if not On() then return end
     local qi = _G.QuestInfoFrame
@@ -148,7 +164,12 @@ local function TagDetail()
     if not (header and header.GetText) then return end
     local id = Ask(_G.GetQuestID)
     local title = Ask(_G.GetTitleText)
-    local level = (id and seenByID[id]) or (title and seenByTitle[title])
+    local level = (id and seenByID[id]) or (title and seenByTitle[title]) or AskLevel(id)
+    if not level and id and not missLogged[id] and ns.LogAdd then
+        missLogged[id] = true
+        ns.LogAdd("quest levels", { ("no level for quest %s (%s): the game gave none by its ID or link"):format(tostring(id), tostring(title)) })
+    end
+    if level then Seen(id, title, level) end
     local t = Tag(header:GetText(), level)
     if t then header:SetText(t) end
 end

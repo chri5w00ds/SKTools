@@ -46,6 +46,9 @@ ns.PLATES_DEFAULTS = {
     eliteIcon   = true,          -- the game's elite dragon left of the name: gold = elite or boss, silver = rare
     levelColors = true,          -- the level number coloured like the game does: red, orange, yellow, green; white = no XP
     gcd         = true,          -- GCD meter in your target's level box: a dark radial sweep while it runs
+    range30     = true,          -- blue brackets in an enemy's level box while it is in range of your 30-yard spells
+    range30Berry = false,        -- (Berry Mode keeps its own on / off for them, off until turned on)
+    range30Color = { 0.5, 0.83, 1 },
     gcdDark     = 85,            -- how dark the sweep is (%); a white edge rides it and the box gets a white frame
     cast        = true,
     castHeight  = 18,
@@ -588,6 +591,17 @@ local function Create(plate)
     g.ring = CreateFrame("Frame", nil, lv)
     g.ring.lines = Lines(g.ring, 1, 1, 1, 1, 2)
     g.ring:Hide()
+    -- the 30-yard brackets: an L in each corner, just inside the box, each with a dark outline
+    do
+        local r = CreateFrame("Frame", nil, lv)
+        r.dark, r.lit = {}, {}
+        for i = 1, 8 do
+            r.dark[i] = r:CreateTexture(nil, "ARTWORK", nil, 1); r.dark[i]:SetColorTexture(0, 0, 0, 1)
+            r.lit[i] = r:CreateTexture(nil, "ARTWORK", nil, 2)
+        end
+        r:Hide()
+        lv.r30 = r
+    end
     -- the level number sits above the meter
     lv.top = CreateFrame("Frame", nil, lv)
     lv.top:SetAllPoints()
@@ -690,6 +704,26 @@ local function Layout(pl)
     g:SetFrameLevel(lv:GetFrameLevel() + 3)
     g.ring:ClearAllPoints(); g.ring:SetPoint("TOPLEFT", lv, "TOPLEFT", 0, 0); g.ring:SetSize(lw, h)
     g.ring:SetFrameLevel(lv:GetFrameLevel() + 5)
+    do -- the 30-yard brackets: just inside the corners, arms about a third of the box's short side
+        local r = lv.r30
+        r:ClearAllPoints(); r:SetPoint("TOPLEFT", lv, "TOPLEFT", 0, 0); r:SetSize(lw, h)
+        r:SetFrameLevel(lv:GetFrameLevel() + 4)
+        local inset, t = 3, 1                       -- a 1 px line in a 3 px dark outline
+        local arm = math.max(4, math.floor(math.min(lw, h) * 0.32))
+        local corners = { { "TOPLEFT", 1, -1 }, { "TOPRIGHT", -1, -1 }, { "BOTTOMLEFT", 1, 1 }, { "BOTTOMRIGHT", -1, 1 } }
+        for c, k in ipairs(corners) do
+            local pt, sx, sy = k[1], k[2], k[3]
+            for j = 0, 1 do                              -- the arm along the side, then the arm down / up
+                local i = (c - 1) * 2 + j + 1
+                local w2, h2 = (j == 0) and arm or t, (j == 0) and t or arm
+                local lit, dark = r.lit[i], r.dark[i]
+                lit:ClearAllPoints(); lit:SetPoint(pt, r, pt, sx * inset, sy * inset); lit:SetSize(w2, h2)
+                dark:ClearAllPoints(); dark:SetPoint(pt, r, pt, sx * (inset - 1), sy * (inset - 1)); dark:SetSize(w2 + 2, h2 + 2)
+            end
+        end
+        local c = db.range30Color or { 0.5, 0.83, 1 }
+        for i = 1, 8 do r.lit[i]:SetColorTexture(c[1], c[2], c[3], 1) end
+    end
     local small = math.max(8, db.fontSize - 1)        -- the level number and the cast timer
     lv.text:ClearAllPoints(); lv.text:SetPoint("CENTER", lv, "LEFT", lw / 2, 0)
     lv.text:SetWidth(lw - 2)
@@ -1699,8 +1733,70 @@ LogPlate = function(what, unit)
     plateLog[11] = nil
 end
 
+----------------------------------------------------------------------
+-- The 30-yard brackets: in range of one of your own 30-yard spells. (Hunters have none - their shots
+-- reach 35 - so they get none.) Checked five times a second.
+----------------------------------------------------------------------
+local R30_SPELLS = {
+    DRUID = { 5176, 8921, 339, 770 },            -- Wrath, Moonfire, Entangling Roots, Faerie Fire
+    MAGE = { 116, 5143 },                        -- Frostbolt, Arcane Missiles
+    PRIEST = { 585, 589, 8092 },                 -- Smite, Shadow Word: Pain, Mind Blast
+    WARLOCK = { 686, 172, 348 },                 -- Shadow Bolt, Corruption, Immolate
+    SHAMAN = { 403 },                            -- Lightning Bolt
+    PALADIN = { 24275, 879 },                    -- Hammer of Wrath, Exorcism
+    ROGUE = { 2764, 3018 },                      -- Throw, Shoot
+    WARRIOR = { 2764, 3018 },
+}
+local r30Spell, r30Looked = nil, false
+local function R30Spell()
+    if r30Looked then return r30Spell end
+    r30Looked = true
+    r30Spell = nil
+    local _, class = UnitClass("player")
+    for _, id in ipairs(R30_SPELLS[class or ""] or {}) do
+        local known = (_G.IsPlayerSpell and Plain(select(2, pcall(IsPlayerSpell, id))))
+            or (_G.IsSpellKnown and Plain(select(2, pcall(IsSpellKnown, id))))
+        if known then
+            local name
+            if C_Spell and C_Spell.GetSpellName then name = Plain(select(2, pcall(C_Spell.GetSpellName, id))) end
+            if not name and _G.GetSpellInfo then name = Plain(select(2, pcall(GetSpellInfo, id))) end
+            if type(name) == "string" then r30Spell = name; break end
+        end
+    end
+    return r30Spell
+end
+local function R30On()
+    if not db then return false end
+    if ns.BerryMode and ns.BerryMode() then return db.range30Berry == true end
+    return db.range30 ~= false
+end
+local function R30InRange(unit)
+    local name = R30Spell()
+    if not name or not unit then return nil end
+    local f = (C_Spell and C_Spell.IsSpellInRange) or _G.IsSpellInRange
+    if not f then return nil end
+    local ok, res = pcall(f, name, unit)
+    if not ok then return nil end
+    res = Plain(res)
+    if res == nil then return nil end
+    return res == true or res == 1
+end
+local function R30Draw(pl)
+    local r = pl.lv and pl.lv.r30
+    if not r then return end
+    local show = R30On() and pl.unit and R30InRange(pl.unit) == true
+    if show then
+        if not r:IsShown() then r:Show() end
+    elseif r:IsShown() then r:Hide() end
+end
+do
+    local f = CreateFrame("Frame")
+    for _, e in ipairs({ "SPELLS_CHANGED", "LEARNED_SPELL_IN_TAB", "PLAYER_LEVEL_UP" }) do pcall(f.RegisterEvent, f, e) end
+    f:SetScript("OnEvent", function() r30Looked = false end)
+end
+
 local driver = CreateFrame("Frame")
-local acc, slow, rescan = 0, 0, 0
+local acc, slow, rescan, r30Acc = 0, 0, 0, 0
 local softBurst = 0
 driver:SetScript("OnUpdate", function(_, elapsed)
     if not db or not db.enabled then return end
@@ -1732,6 +1828,9 @@ driver:SetScript("OnUpdate", function(_, elapsed)
         local dt = acc
         acc = 0
         EachActive(Blink)
+        -- the 30-yard brackets: five times a second
+        r30Acc = r30Acc + dt
+        if r30Acc >= 0.2 then r30Acc = 0; EachActive(function(pl) pcall(R30Draw, pl) end) end
         EachActive(function(pl)
             local c = pl.cast
             if not c.active then return end
@@ -1860,6 +1959,13 @@ ns.Plates = {
     GcdOn = function() return GcdOn() end,
     -- how far left of the bar's left end the level box reaches: the combo points, crescent, totems
     -- and the left icons stand past it
+    R30On = function() return R30On() end,
+    SetR30On = function(v)
+        if not db then return end
+        if ns.BerryMode() then db.range30Berry = v and true or false else db.range30 = v and true or false end
+        RefreshAll()
+    end,
+    R30Spell = function() return R30Spell() end,
     LeftEdge = function() return ((db and db.levelGap) or 0) + ((db and db.levelWidth) or 34) end,
     SetGcdOn = function(v)
         if not db then return end

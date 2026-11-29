@@ -247,17 +247,31 @@ local function Build(panel)
         function(v) P().size = v; ns.PvPIcon.Refresh() end, W.px, CW), R, -296)
 
     ------------------------------------------------------------------
-    local Z = function() return ns.ZoneText.Settings() or {} end
-    Section("Zone text", -334,
-        function() return ns.FeatureOn(Z()) end,
-        function(v) ns.SetFeatureOn(Z(), v); ns.ZoneText.Refresh() end,
-        "Move the game's zone text: the area name you see entering a zone, with the sub-zone and PvP lines under it. "
-        .. "Only where it shows changes. Off, the game's frames are left alone. "
-        .. "Berry Mode keeps its own on / off for this (off until you turn it on).")
-    W.Note(panel, "The area name you see entering a zone. Drag it with Unlock widgets below.", L, -362, 420)
-    panel:Add(W.Button(panel, "Reset position", 130, function()
-        ns.ZoneText.ResetPosition()
-    end), L + 440, -358)
+    -- the game's own texts, moved (each off until ticked); dragged with Unlock widgets below
+    W.Header(panel, "Game text", L, -334, 330)
+    local function GameText(api, label, x, w, tip)
+        local S = function() return api.Settings() or {} end
+        local c = panel:Add(W.Check(panel, label, function() return ns.FeatureOn(S()) end,
+            function(v) ns.SetFeatureOn(S(), v); api.Refresh() end, w), x, -358)
+        c.tooltip = tip .. " Only where it shows changes; off, the game's frame is left alone. "
+            .. "Drag it with Unlock widgets below; Reset positions puts it back. "
+            .. "Berry Mode keeps its own on / off for this (off until you turn it on)."
+    end
+    GameText(ns.ZoneText, "Zone text", L, 130,
+        "Move the game's zone text: the area name you see entering a zone, with the sub-zone and PvP lines under it.")
+    GameText(ns.MessageLine, "Message line", L + 140, 190,
+        "Move the game's message line: quest progress (\"Naga Spinefin slain: 1/9\") and the red errors "
+        .. "(\"Out of range\") that share it.")
+
+    local FT = function() return ns.FlightTimer.Settings() or {} end
+    local fc = panel:Add(W.Check(panel, "", function() return ns.FeatureOn(FT()) end,
+        function(v) ns.SetFeatureOn(FT(), v); ns.FlightTimer.Refresh() end, 22), L + 360, -331)
+    fc.tooltip = "A countdown on the game's flight exit button: a sweep draining round it, the time left and where "
+        .. "you are going. A route is timed the first time you fly it (counting up, with an up arrow) and counted "
+        .. "down after that; the times are shared by all your characters. "
+        .. "Berry Mode keeps its own on / off for this (off until you turn it on)."
+    W.Header(panel, "Flight timer", L + 384, -334, 316)
+    W.Note(panel, "On the flight exit button. Each route is learned the first time you fly it.", L + 360, -358, 340)
 
     ------------------------------------------------------------------ all of them
     local rule = panel:CreateTexture(nil, "ARTWORK")
@@ -270,6 +284,7 @@ local function Build(panel)
             B().unlocked = v and true or false; BF.Refresh()
             if ns.PvPIcon then ns.PvPIcon.Refresh() end
             if ns.ZoneText then ns.ZoneText.Refresh() end
+            if ns.MessageLine then ns.MessageLine.Refresh() end
         end, 360), L, -404)
     unlock.tooltip = "Shows the widgets with examples. Drag one to move it; drag its white corner to resize it. "
         .. "Untick when you are done."
@@ -277,6 +292,7 @@ local function Build(panel)
         BF.ResetPositions()
         if ns.PvPIcon then ns.PvPIcon.ResetPosition() end
         if ns.ZoneText then ns.ZoneText.ResetPosition() end
+        if ns.MessageLine then ns.MessageLine.ResetPosition() end
         ns.Print("widget positions reset.")
     end), L + 440, -400)
     panel:Add(W.Button(panel, "Debug to log", 120, function()

@@ -772,6 +772,7 @@ local DO = {
         -- the PvP icon and the zone text move with the widgets
         if ns.PvPIcon then ns.PvPIcon.Refresh() end
         if ns.ZoneText then ns.ZoneText.Refresh() end
+        if ns.MessageLine then ns.MessageLine.Refresh() end
         ns.Print(on and "panes unlocked: drag them where you like." or "panes locked.")
     end,
     berry = function()

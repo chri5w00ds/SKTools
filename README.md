@@ -6,7 +6,7 @@ A set of interface tools in one addon for **WoW Forever**.
 | --- | --- |
 | Profession DB | Search materials and mobs, pin their locations on the world map and minimap (Leatherworking, Tailoring data) |
 | Action Bar | Tints action bar icons when out of range or short on mana, rage, energy or focus; bars that hide until hovered |
-| Nameplates | Enemy nameplates with quest counters, quest-starter icon and rare glow, class sets (combo points, Hunter range crescent, skill icons, Shaman totems), GCD meter |
+| Nameplates | Enemy nameplates with quest counters, quest-starter icon and rare glow, class sets (combo points, Hunter range bow, skill icons, Shaman totems), GCD meter |
 | Cooldowns | Our own panes for Blizzard's Cooldown Manager, with health, power and cast bars |
 | Widgets | Personal and missing class buff icons |
 | Button Box | Gathers the buttons other addons put round the minimap into one box |
@@ -62,7 +62,7 @@ Version 2.0 redraws every enemy nameplate with its own square-edged frames. Bliz
 - **Your target:** 20% bigger, with a thicker white border (both are settings).
 - **Cast bar:** under the health bar with the spell icon on the left, then the spell name and the time left. Yellow normally, deep orange when the cast is aimed at you.
 - **Level box:** to the right of the bar, crossed swords over the level. The quest kill count sits above it (diamond marker) and the loot count below it (purse marker); the quest-starter icon sits outside it on the right.
-- **Left of the bar** (all scaling with the target): combo points (Rogue, Druid) or the Hunter crescent, hugging the bar. The crescent is cut from the same arc as the combo points so they share one slot. Left of those: Shred over Claw, almost touching, with the Bite / Shifting Power icon laid over the middle of the pair, leaving 30% of each showing.
+- **Left of the bar** (all scaling with the target): combo points (Rogue, Druid) or the Hunter range bow (a sword in melee range), with its string tucked behind the level box; no wider than the combo points. Left of those: Shred over Claw, almost touching, with the Bite / Shifting Power icon laid over the middle of the pair, leaving 30% of each showing.
 - **Crowd-control icon:** Blizzard's shared CC icon is moved under the cast bar.
 
 If something looks wrong in the game, `/skt debug plates` (or "Debug to chat" on the Plates tab) lists what the game gave us: which API calls exist, what Blizzard's plate holds, and whether the cast bar has a timer. Forever can hide health and cast values from addons; they are only ever handed to status bars and text, never compared.
@@ -106,19 +106,18 @@ A third icon sits to the left of the target's health bar (Druid, Cat Form, attac
 
 Combo points and energy may be hidden by the game in some situations; if they are, the icon stays off rather than guessing.
 
-## Hunter range crescent (test)
+## Hunter range bow
 
-The vertical range bar is replaced by a crescent on the target's nameplate, in the spot the
-combo points use for Rogues and Druids. It has two states: **green** in shoot range and **red**
-in melee range (it pulses, so the two differ by more than colour). In the dead zone and out
-past shoot range there is no crescent. It only shows for a Hunter with a bow equipped; a gun or
-crossbow hides it.
+Your target's nameplate shows how far away it is, in the spot the combo points use for Rogues and
+Druids: a **bow** (arrow nocked, green) in shoot range and a **sword** (red, pulsing) in melee
+range, so the two differ by shape as well as colour. In the dead zone and out past shoot range
+there is nothing. The bow's string and the arrow's feathers sit behind the level box; the class-set
+icons sit on top of it. It only shows for a Hunter with a bow equipped.
 
-It has a thin classic silver rim and a soft glow in the zone colour (the Silver border and dome shading (dark under the rim, full colour along the middle) and Glow
-boxes switch them off). While it shows, Blizzard's shared crowd-control icon, normally right
-under the level badge, is moved out to its right and handed back when the crescent hides ("Move
-CC icons aside"). Position, size, colours and the range settings are on the Nameplate tab under
-**Range crescent**. `docs/HunterBar.md` describes how the range detection works.
+Gold trim, dome shading, a glow in the zone colour and a dark outline can each be switched off.
+On the game's own nameplates Blizzard's shared crowd-control icon is moved aside while it shows
+("Move CC icons aside"). Position, size, colours and the range settings are on the Nameplate tab
+under **Range bow**. `docs/HunterBar.md` describes how the range detection works.
 
 ## Profiles
 
@@ -146,6 +145,14 @@ Data files live in `Modules/ProfessionDB/Data/` and call
 Because of the GPLv3 data, the combined addon is licensed GPLv3 (`LICENSE.txt`).
 
 3.12.5: Quest tracker: the title is back on the bar's shadow (18 px in), still 2 px lower. The PvP swords always keep their spot at the right of the line below the bar, even when folded or when no region is listed.
+3.16.0: Flight timer (Modules/Widgets/FlightTimer.lua), drawn on the game's flight exit button: a sweep drains round it, with the time left and the destination under it. A route is timed the first time it is flown (counting up, with an up arrow) and counted down after. Times are shared by all characters and refreshed on each full flight; a flight cut short teaches nothing. With no exit button it stands alone at the bottom middle. On the Widgets tab, beside Zone text: on to start, off in Berry Mode.
+3.19.2: Quest levels: a quest an NPC opens straight away (its only quest, so no list) now shows its level too. The game is asked for it by the quest's ID, then it is read from the quest's link. If neither answers, the title stays plain and one line goes to /skt log.
+3.19.1: 30-yard brackets: thinner lines (1 px in a 3 px dark outline), checked five times a second.
+3.19.0: 30-yard brackets: blue L-brackets inside the four corners of an enemy's level box while it is in reach of your own 30-yard spells, on every enemy plate. The spells checked are Wrath, Moonfire, Frostbolt, Smite, Shadow Bolt, Lightning Bolt, Hammer of Wrath/Exorcism, and Throw/Shoot for Rogues and Warriors. Hunters have no 30-yard spell, so they get none. Checked ten times a second. In the Nameplates designer's level box section with its colour: on to start, off in Berry Mode.
+3.18.2: The melee sword is a tantō at 85%, in place of the curved sword: a short single-edged red blade with a pale edge and temper line, a gold collar, a dark oval guard with a gold ring, a black grip with a cream diamond wrap and a gold end cap. It stands upright in the bow's strip, clear of the level box.
+3.18.1: New range art. The bow is a slim longbow with recurved, gold-capped tips, silver bands and a pale banded grip, at 90% of the old size. The sword's outline is traced from the curved sword Chris picked: upright, with a long dark banded grip and curled pommel, a steel guard, and a blade whose hooked tip curls right above the level box. The tooltips and layering are unchanged.
+3.18.0: The game's message line (quest progress such as "Naga Spinefin slain: 1/9", and the red errors that share it) can be moved like the zone text. Both now sit under "Game text" on the Widgets tab, each off to start (Berry Mode too). They are dragged with Unlock widgets or the bee button's Ctrl+right-click, and Reset positions puts them back. One mover in ZoneText.lua handles both.
+3.17.0: The Hunter range crescent is now a bow and a sword: an ornate recurve bow with an arrow nocked (green) in shoot range, a tantō (red, pulsing) in melee range. The bow's string and the arrow's feathers tuck behind the level box, and it takes no more room than the combo points. It sits under the level box and under the class-set icons, which draw on top of the arrowhead. Gold trim, dome shading, glow and outline stay switchable (Silver border is now Gold trim). The old crescent textures are removed; settings carry over.
 3.15.1: Settings window: the tabs are in two rows, each row's tabs the same width and filling the window, so every title has room inside its tab (with ten tabs in one row they spilled over the edges). The window is 26 px taller, so every tab's content area keeps its size.
 3.15.0: Quest levels in NPC dialogs (Modules/QuestTracker/NpcLevels.lua): "[12] " in the tracker's colours (red, orange, yellow, green, grey by difficulty) before each quest's name where an NPC offers or takes quests (the gossip list and the greeting list), and on the quest's own page when opened from that list. The game's text is kept, and grey (trivial) quests keep their colour. Its tick box on the Quests tab, under "Talking to NPCs", is on to start and off in Berry Mode.
 3.14.1: The bee button's unlock (Ctrl+right-click) shows the zone text and the PvP icon for dragging straight away, along with the panes.

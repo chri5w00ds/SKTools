@@ -2,7 +2,7 @@
 ## Title: SKTools
 ## Notes: Profession database with map pins, action bars that show on mouseover, nameplate quest marks, combo points and a Hunter range crescent, a minimap button box, and cooldown panes with health, power and cast bars. /skt for settings.
 ## Author: Scotskoogen-Chris
-## Version: 3.15.1
+## Version: 3.19.2
 ## IconTexture: Interface\AddOns\SKTools\Media\Logo
 ## SavedVariables: SKToolsDB, SKToolsLog
 ## SavedVariablesPerCharacter: SKToolsCharDB
@@ -39,6 +39,7 @@ Modules\ActionBar\Options.lua
 Modules\Widgets\Buffs.lua
 Modules\Widgets\PvP.lua
 Modules\Widgets\ZoneText.lua
+Modules\Widgets\FlightTimer.lua
 Modules\Widgets\Options.lua
 Modules\QuestTracker\Tracker.lua
 Modules\QuestTracker\NpcLevels.lua

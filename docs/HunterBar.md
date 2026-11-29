@@ -1,4 +1,4 @@
-> How SKTools works out a Hunter's range to the target, shown by the range crescent on the
+> How SKTools works out a Hunter's range to the target, shown by the range bow on the
 > target's nameplate (settings on the Nameplates tab).
 
 # Hunter range detection

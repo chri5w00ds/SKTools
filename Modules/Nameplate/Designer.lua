@@ -4,7 +4,7 @@
 -- to select it and the column on the right shows only that part's settings. Parts that can
 -- move are dragged; the small white square on the selected part's corner resizes it.
 --
--- The parts that depend on your class (combo points, Claw/Shred/Bite icons, range crescent)
+-- The parts that depend on your class (combo points, Claw/Shred/Bite icons, range bow)
 -- come in class sets. The drop-down by the top strip picks the class; the one in the corner of the
 -- sample picks the subclass (a Druid's Cat Form or Bear Form). To add one later, register a set
 -- with ns.ClassSets.Register and give each of its parts an entry in PARTS.
@@ -214,7 +214,7 @@ local PARTS = {
                  resize = function(s, dx) local t = ns.Totems.Settings(); if not t then return end
                      t.size = Clamp(Round(s.v - dx), 10, 28); ns.Totems.Refresh() end,
                  start = function() return { v = (ns.Totems.Settings() or {}).size or 16 } end },
-    crescent = { title = "Range crescent", set = true,
+    crescent = { title = "Range bow", set = true,
                  get = function() return Z().x or 0, Z().y or 0 end,
                  put = function(x, y) Z().x = Clamp(x, -60, 60); Z().y = Clamp(y, -40, 40); ns.Crescent.Refresh() end,
                  resize = function(s, dx) Z().size = Clamp(Round(s.v - dx), 20, 90); ns.Crescent.Refresh() end,
@@ -510,10 +510,12 @@ local function Build(panel)
     -- the Lightning Shield segments: two charges left in the sample
     tot.segs = {}
     for i = 1, 3 do tot.segs[i] = Tex(tot, "ARTWORK", ns.MEDIA .. (i == 1 and "ShieldSegOff" or "ShieldSeg")) end
-    -- hunter range crescent
+    -- hunter range bow (the sample shows shoot range)
     local cres = Part("crescent")
-    cres.fill = Tex(cres, "ARTWORK", MEDIA .. "ArcCrescent"); cres.fill:SetAllPoints()
-    cres.rim = Tex(cres, "OVERLAY", MEDIA .. "ArcCrescentRim"); cres.rim:SetAllPoints()
+    cres.fill = Tex(cres, "ARTWORK", MEDIA .. "RangeBow"); cres.fill:SetAllPoints()
+    cres.detail = Tex(cres, "OVERLAY", MEDIA .. "RangeBowDetail"); cres.detail:SetAllPoints()
+    cres.rim = Tex(cres, "OVERLAY", MEDIA .. "RangeBowTrim"); cres.rim:SetAllPoints()
+    if cres.rim.SetDrawLayer then cres.rim:SetDrawLayer("OVERLAY", 2) end
 
     -- selection: a white frame round the part, and a square handle on its corner when it can be resized
     local sel = CreateFrame("Frame", nil, stage)
@@ -834,9 +836,10 @@ local function Build(panel)
             end
         end
         if has.crescent then
-            local kk = (z.size or 46) / 46
-            cres:ClearAllPoints(); cres:SetSize(32 * kk, 64 * kk)
-            cres:SetPoint("RIGHT", bar, "LEFT", (z.x or 0) - LE, z.y or 0)
+            -- as on the plate: the bow's string at the level box's left edge, behind it
+            local u = (z.size or 34) / 69
+            cres:ClearAllPoints(); cres:SetSize(56 * u, 112 * u)
+            cres:SetPoint("LEFT", bar, "LEFT", (z.x or 0) - LE - 38 * u, z.y or 0)
             local c = z.colors and z.colors.shoot or { 0.2, 0.85, 0.3 }
             cres.fill:SetVertexColor(c[1], c[2], c[3], 1)
         end
@@ -946,6 +949,15 @@ local function Build(panel)
     Check(s, "Elite dragon by the name", "eliteIcon", -212,
         "The game's elite dragon left of the mob's name, which moves right to make room: gold for elites "
         .. "and bosses, silver for rares and rare elites.")
+    do -- the 30-yard brackets (Berry Mode keeps its own)
+        local c = s:Add(W.Check(s, "30-yard brackets", function() return ns.Plates.R30On() end,
+            function(v) ns.Plates.SetR30On(v); PlatesChanged() end, CW), C3, -282)
+        c.tooltip = "Small brackets inside the four corners of an enemy's level box while it is within reach of your "
+            .. "30-yard spells (Wrath, Frostbolt, Smite, Shadow Bolt, Lightning Bolt...), on every enemy plate. "
+            .. "Hunters have no 30-yard spell (their shots reach 35), so they get none. "
+            .. "Berry Mode keeps its own on / off for this (off until you turn it on)."
+    end
+    ColorKey(s, "Bracket colour", "range30Color", -306)
 
     s = Sub("cast")
     Check(s, "Show cast bars", "cast", -38)

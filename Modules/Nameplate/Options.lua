@@ -1,6 +1,6 @@
 -- SKTools settings tab: Nameplate.
 -- Quest marks (counters, quest-starter icon, rare glow), and what sits by the
--- level badge: combo points (Rogue, Druid) or the range crescent (Hunter).
+-- level badge: combo points (Rogue, Druid) or the range bow (Hunter).
 -- While the tab is open your target previews the marks and the one being adjusted.
 
 local ADDON, ns = ...
@@ -21,13 +21,13 @@ local function MarkCheck(panel, label, get, set)
     return W.Check(panel, label, get, function(v) set(v); M.RefreshAll() end, 220)
 end
 
--- The class-specific parts (combo points, range crescent, Claw/Shred icons, Bite icon): one
+-- The class-specific parts (combo points, range bow, Claw/Shred icons, Bite icon): one
 -- sub-panel each, in the column at x = C3. The designer tab (Designer.lua) hosts them and
 -- shows the one whose part is selected on the sample plate.
 local function BuildSubs(panel, C3, CW)
     ------------------------------------------------------------------
     -- Column 3: what sits by the level badge. Combo points (Rogue, Druid)
-    -- and the range crescent (Hunter) share the spot and never show on the
+    -- and the range bow (Hunter) share the spot and never show on the
     -- same character, so they share this column: the two buttons switch it.
     local function Sub()
         local f = CreateFrame("Frame", nil, panel)
@@ -102,7 +102,7 @@ local function BuildSubs(panel, C3, CW)
             or "This character has no combo points, so nothing shows outside this preview.")
     end
 
-    -- Range crescent -------------------------------------------------
+    -- Range bow (the crescent once; its settings keep the name) ----
     local function Z() return ns.Crescent.Settings() or {} end
     local function CresChanged() ns.Crescent.Refresh() end
     local RB = ns.RangeBar
@@ -118,9 +118,9 @@ local function BuildSubs(panel, C3, CW)
     end
     CresSlider("Horizontal", "x", -80, 80, W.signed, -66)
     CresSlider("Vertical", "y", -60, 60, W.signed, -110)
-    CresSlider("Size (grows from the centre)", "size", 16, 120, W.px, -154)
+    CresSlider("Size", "size", 16, 120, W.px, -154)
 
-    -- two colours; in the dead zone and out of shoot range there is no crescent
+    -- two colours; in the dead zone and out of shoot range there is nothing
     for i, entry in ipairs(ns.CRESCENT_COLOR_KEYS) do
         local key = entry[1]
         cres:Add(W.Swatch(cres, entry[2],
@@ -138,16 +138,16 @@ local function BuildSubs(panel, C3, CW)
     local shapes = cres:Add(W.Check(cres, "Pulse in melee",
         function() return Z().shapes end,
         function(v) Z().shapes = v; CresChanged() end, 108), C3, -222)
-    shapes.tooltip = "Melee range: the red crescent pulses, so the two states differ by more than colour. "
-        .. "Off: a steady crescent."
+    shapes.tooltip = "Melee range: the red sword pulses. The bow and the sword already differ by shape; "
+        .. "this adds movement. Off: steady."
 
     local glowChk = cres:Add(W.Check(cres, "Glow",
         function() return Z().glow ~= false end,
         function(v) Z().glow = v; CresChanged() end, 108), C3 + 112, -222)
-    local rimChk = cres:Add(W.Check(cres, "Silver border",
+    local rimChk = cres:Add(W.Check(cres, "Gold trim",
         function() return Z().border ~= false end,
         function(v) Z().border = v; CresChanged() end, 108), C3, -246)
-    rimChk.tooltip = "A thin classic silver rim round the crescent."
+    rimChk.tooltip = "The gold on the bow's tips and grip, and the sword's crossguard, bands and pommel."
     cres:Add(W.Slider(cres, "Dark outline", 0, 1, 0.05,
         function() return Z().edge == nil and 1 or Z().edge end,
         function(v) Z().edge = v; CresChanged() end,
@@ -155,14 +155,14 @@ local function BuildSubs(panel, C3, CW)
     local domeChk = cres:Add(W.Check(cres, "Dome shading",
         function() return Z().dome ~= false end,
         function(v) Z().dome = v; CresChanged() end, 108), C3 + 112, -246)
-    domeChk.tooltip = "Darkens the colour next to the silver rim so the crescent looks "
-        .. "domed, brightest along its middle."
+    domeChk.tooltip = "Darkens the bow's limbs and the sword's blade towards their edges, "
+        .. "brightest along the middle, so they look rounded."
     local ccChk = cres:Add(W.Check(cres, "Move CC icons aside",
         function() return Z().moveCC ~= false end,
         function(v) Z().moveCC = v; CresChanged() end, CW), C3, -270)
-    ccChk.tooltip = "Blizzard draws the shared crowd-control icon under the level badge, "
-        .. "where the crescent is. While the crescent shows, it is moved out to its right."
-    glowChk.tooltip = "A soft glow round the crescent in the zone colour."
+    ccChk.tooltip = "On the game's own nameplates Blizzard draws the shared crowd-control icon under the "
+        .. "level badge, where the bow goes. While the bow or sword shows, it is moved out to its right."
+    glowChk.tooltip = "A soft glow round the bow or sword in the zone colour."
 
     -- the range detection behind it
     local function RangeSlider(label, lo, hi, get, set, fmt, y)
@@ -179,7 +179,7 @@ local function BuildSubs(panel, C3, CW)
         function() return RB.NameplateMax() end,
         function(v) RB.SetNameplateMax(v) end, nil, -384)
 
-    cres:Add(W.Button(cres, "Reset crescent", 108, function()
+    cres:Add(W.Button(cres, "Reset bow", 108, function()
         ns.Crescent.Reset()
         cres:SyncAll()
     end), C3, -474)
@@ -187,11 +187,11 @@ local function BuildSubs(panel, C3, CW)
         ns.RangeBar.Command("crescent debug")
         ns.RangeBar.Command("debug")
     end), C3 + 112, -474)
-    dbg.tooltip = "Prints what the crescent and the range checks see on your target."
+    dbg.tooltip = "Prints what the range bow and the range checks see on your target."
 
     function cres:OnSync()
         self.showChk.tooltip = RB.HasBow()
-            and "Bow equipped: the crescent is live on your target."
+            and "Bow equipped: the range bow is live on your target."
             or "Needs a Hunter with a bow equipped; until then this is only a preview."
     end
 
