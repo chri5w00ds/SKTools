@@ -49,41 +49,18 @@ local function Build(panel)
     -- Column 1: the box
     W.Header(panel, "Minimap button box", C1, -8, CW)
 
-    panel:Add(W.Check(panel, "Gather the minimap buttons",
-        function() return db().enabled end,
-        function(v) db().enabled = v; Changed() end, CW), C1, -34)
-
-    local det = panel:Add(W.Check(panel, "Detach from the minimap",
-        function() return db().detached end,
-        function(v) db().detached = v; if v then B.Open() end; Changed() end, CW), C1, -58)
-    det.tooltip = "Off: the box opens beside the bee button. "
-        .. "On: the box opens free-standing, drag it by its top strip anywhere on the screen."
-
-    panel:Add(W.Check(panel, "Lock the detached box in place",
-        function() return db().locked end,
-        function(v) db().locked = v end, CW), C1, -82)
-
     panel:Add(W.Check(panel, "Close when the mouse leaves",
         function() return db().autoClose end,
-        function(v) db().autoClose = v end, CW), C1, -106)
-    local dn = panel:Add(W.Check(panel, "Day/night button opens the map",
-        function() return ns.ButtonBox.DayMapOn() end,
-        function(v) ns.ButtonBox.SetDayMapOn(v) end, CW), C1, -130)
-    dn.tooltip = "Left-click the sun / moon button on the minimap to open the world map (it does nothing of its "
-        .. "own). In a fight the map opens once the fight is over. "
-        .. "Berry Mode keeps its own on / off for this (off until you turn it on)."
+        function(v) db().autoClose = v end, CW), C1, -34)
 
-    panel:Add(W.Button(panel, "Open / close box", 104, function()
-        B.Toggle()
-    end), C1, -164)
     panel:Add(W.Button(panel, "Reset position", 104, function()
         B.ResetPosition()
         panel:SyncAll()
-    end), C1 + 112, -164)
+    end), C1, -68)
     panel:Add(W.Button(panel, "Reset all", 104, function()
         B.Reset()
         panel:SyncAll()
-    end), C1, -192)
+    end), C1 + 112, -68)
 
     -- the bee's clicks, in a window of their own, framed like the settings window, closed with its X
     local win = CreateFrame("Frame", "SKToolsBeeClicks", UIParent)
@@ -119,36 +96,32 @@ local function Build(panel)
         win:SetPoint("CENTER", top or UIParent, "CENTER", 0, 0)
         win:SetFrameLevel(((top and top:GetFrameLevel()) or 1) + 30)
         win:Show(); clicks:SyncAll()
-    end), C1, -226)
+    end), C1, -100)
 
     W.Note(panel, "Buttons are only moved, not changed: click, tooltip and menu work as before, "
-        .. "and each goes back to the minimap if you turn the box off or untick it in the list.",
-        C1, -260, CW)
+        .. "and each goes back to the minimap if you untick it in the list.",
+        C1, -134, CW)
 
     ------------------------------------------------------------------
     -- Column 2: how it looks
     W.Header(panel, "Layout", C2, -8, CW)
 
-    panel:Add(W.Slider(panel, "Icon size", 20, 64, 1,
-        function() return db().size end,
-        function(v) db().size = v; Changed() end, W.px, CW), C2, -34)
-
     panel:Add(W.Dropdown(panel, "Order",
         { { value = "alpha", text = "Alphabetical" }, { value = "manual", text = "Manual (drag)" } },
         function() return db().sort end,
-        function(v) db().sort = v; Changed(); panel:SyncAll() end, 118), C2, -84)
+        function(v) db().sort = v; Changed(); panel:SyncAll() end, 118), C2, -34)
 
     panel:Add(W.Dropdown(panel, "Count",
         { { value = "wide", text = "Icons wide" }, { value = "tall", text = "Icons tall" } },
         function() return db().fill end,
-        function(v) db().fill = v; Changed(); panel:SyncAll() end, 118), C2, -114)
+        function(v) db().fill = v; Changed(); panel:SyncAll() end, 118), C2, -64)
 
     local count = panel:Add(W.Slider(panel, "Icons wide", 1, 12, 1,
         function() return db().count end,
-        function(v) db().count = v; Changed() end, function(v) return tostring(v) end, CW), C2, -148)
+        function(v) db().count = v; Changed() end, function(v) return tostring(v) end, CW), C2, -98)
     panel.countSlider = count
 
-    panel.orderNote = W.Note(panel, "", C2, -200, CW)
+    panel.orderNote = W.Note(panel, "", C2, -150, CW)
 
     ------------------------------------------------------------------
     -- Column 3: which buttons

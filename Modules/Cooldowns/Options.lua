@@ -1,4 +1,5 @@
--- SKTools settings tab: Cooldowns (our own panes for Blizzard's Cooldown Manager).
+-- SKTools settings tabs: Cooldowns (our own panes for Blizzard's Cooldown Manager) and Resource bars
+-- (our health, power and cast bars, their colours, and the pet frame).
 
 local ADDON, ns = ...
 
@@ -32,67 +33,63 @@ local function PaneHeader(panel, key, title, x, y, width)
     return c
 end
 
+-- a pane size slider: every size is set in whole grid boxes (shown with its size in pixels); the count
+-- per row is a plain number
+local function Grid() return math.max(2, DB().grid or 8) end
+local function BoxFmt(v) return ("%d (%d px)"):format(v, v * Grid()) end
+local function Count(v) return tostring(v) end
+local function SizedSlider(panel, key, field, label, lo, hi, x, y, width)
+    local isCount = (field == "cap")
+    return panel:Add(W.Slider(panel, label, lo, hi, 1,
+        function()
+            local v = DB()[key][field] or ns.CDM_DEFAULTS[key][field]
+            if isCount then return v end
+            return math.max(lo, math.floor(v / Grid() + 0.5))
+        end,
+        function(v) DB()[key][field] = isCount and v or v * Grid(); Refresh() end,
+        isCount and Count or BoxFmt, width), x, y)
+end
+
+-- a switch kept per mode (Berry Mode has its own), as a box left of a header
+local function HeaderSwitch(panel, title, get, set, tip, x, y, width)
+    local c = panel:Add(W.Check(panel, "", get, set, 22), x, y + 3)
+    c.tooltip = tip
+    W.Header(panel, title, x + 24, y, width - 24)
+    return c
+end
+
 -- the cooldown panes page
 local function BuildPanes(panel)
     local L, R, CW = 24, 400, 330
 
     ------------------------------------------------------------------ general
     W.Header(panel, "Cooldown panes", L, -8, CW)
-    local on = panel:Add(W.Check(panel, "Show our cooldown panes",
+    local on = panel:Add(W.Check(panel, "Use our cooldown panes",
         function() return ns.FeatureOn(DB()) end,
         function(v) ns.SetFeatureOn(DB(), v); Refresh() end, CW), L, -32)
-    on.tooltip = "With our resource display. Berry Mode keeps its own on / off for this (off until you turn it on)."
-    local hb = panel:Add(W.Check(panel, "Make Blizzard's Cooldown Manager invisible",
-        function() return DB().hideBlizzard ~= false end,
-        function(v) DB().hideBlizzard = v; Refresh() end, CW), L, -54)
-    hb.tooltip = "It keeps running unseen: our panes read what it tracks."
-    local rp = panel:Add(W.Check(panel, "Replace Blizzard's personal resource display",
-        function() return DB().replacePRD ~= false end,
-        function(v) DB().replacePRD = v; Refresh() end, CW), L, -76)
-    rp.tooltip = "Turns Blizzard's health and power bars under your character off while ours show (changed out of combat)."
-    local un = panel:Add(W.Check(panel, "Unlock the panes (move them)",
-        function() return DB().unlocked == true end,
-        function(v) DB().unlocked = v and true or false; Refresh() end, CW), L, -98)
-    un.tooltip = "Shows every pane, with examples where nothing is tracked yet, and a sample cast bar. Drag a pane to move it."
+    on.tooltip = "On: our panes show and Blizzard's Cooldown Manager is made invisible (it keeps running unseen: "
+        .. "ours read what it tracks). Off: Blizzard's panes are back. Move ours with the bee button's unlock. "
+        .. "Berry Mode keeps its own on / off for this (off until you turn it on)."
     local sn = panel:Add(W.Check(panel, "Snap to grid",
         function() return DB().snap ~= false end,
-        function(v) DB().snap = v; Refresh() end, 150), L, -120)
-    sn.tooltip = "A moved pane snaps to the grid shown while unlocked (the buff widgets' panes too)."
+        function(v) DB().snap = v; Refresh() end, 150), L, -66)
+    sn.tooltip = "A moved pane snaps to the grid shown while unlocked (the resource bars, pet frame and buff widgets too)."
     panel:Add(W.Slider(panel, "Grid size", 2, 32, 1,
         function() return DB().grid or 8 end,
-        function(v) DB().grid = v; Refresh() end, W.px, 160), L + 170, -116)
+        function(v) DB().grid = v; Refresh() end, W.px, 160), L + 170, -62)
     panel:Add(W.Button(panel, "Reset positions", 130, function()
         if ns.Cooldowns then ns.Cooldowns.ResetPositions() end
         ns.Print("cooldown pane positions reset.")
-    end), L, -150)
+    end), L, -110)
     panel:Add(W.Button(panel, "Debug to chat", 120, function()
         if ns.Cooldowns then ns.Cooldowns.Debug(function(m) print(m) end) end
-    end), L + 140, -150)
+    end), L + 140, -110)
 
-    ------------------------------------------------------------------ sizes in grid boxes
-    -- every size is set in whole grid boxes (shown with its size in pixels); the count per row is a plain number
-    local function Grid() return math.max(2, DB().grid or 8) end
-    local function BoxFmt(v) return ("%d (%d px)"):format(v, v * Grid()) end
-    local function Count(v) return tostring(v) end
-    local function Sized(key, field, label, lo, hi, x, y, width)
-        local isCount = (field == "cap")
-        return panel:Add(W.Slider(panel, label, lo, hi, 1,
-            function()
-                local v = DB()[key][field] or ns.CDM_DEFAULTS[key][field]
-                if isCount then return v end
-                return math.max(lo, math.floor(v / Grid() + 0.5))
-            end,
-            function(v) DB()[key][field] = isCount and v or v * Grid(); Refresh() end,
-            isCount and Count or BoxFmt, width), x, y)
-    end
-    PaneHeader(panel, "block", "Health, power and cast bar (sizes in grid boxes)", L, -186, CW)
-    Sized("block", "width", "Bar width", 4, 60, L, -212, CW)
-    Sized("block", "health", "Health height", 1, 6, L, -256, 104)
-    Sized("block", "power", "Power height", 1, 6, L + 113, -256, 104)
-    Sized("block", "cast", "Cast height", 1, 6, L + 226, -256, 104)
-    PaneHeader(panel, "essential", "Essential cooldowns", L, -302, CW)
-    Sized("essential", "size", "Icon size", 2, 10, L, -326, 160)
-    Sized("essential", "cap", "Per row (at most)", 1, 12, L + 170, -326, 160)
+    local function Sized(...) return SizedSlider(panel, ...) end
+    W.Note(panel, "Sizes are in grid boxes (the pixels in brackets).", L, -146, CW)
+    PaneHeader(panel, "essential", "Essential cooldowns", L, -176, CW)
+    Sized("essential", "size", "Icon size", 2, 10, L, -200, 160)
+    Sized("essential", "cap", "Per row (at most)", 1, 12, L + 170, -200, 160)
 
     ------------------------------------------------------------------ the other panes: two sliders a row
     local function Pair(key, title, y, f1, l1, lo1, hi1, f2, l2, lo2, hi2)
@@ -107,7 +104,7 @@ local function BuildPanes(panel)
     Pair("bars", "Tracked bars", -296, "width", "Width", 4, 60, "height", "Bar height", 1, 6)
 end
 
--- the resource display page: the block's bars (the settings the Blizzard display had)
+-- the resource bars' colours: one row a bar
 local RES = {
     { key = "health", label = "Health" }, { key = "mana", label = "Mana" }, { key = "energy", label = "Energy" },
     { key = "rage", label = "Rage" }, { key = "focus", label = "Focus" }, { key = "other", label = "Other power" },
@@ -165,11 +162,48 @@ local function ColorRow(panel, res)
     return row
 end
 
-local function BuildResources(panel)
+-- the resource bars page: on / off, what they replace, extras, sizes
+local function BuildResBars(panel)
+    local L, RX, CW = 24, 400, 330
+    HeaderSwitch(panel, "Resource bars",
+        function() return C() and C().ResOn() end,
+        function(v) if C() then C().SetResOn(v) end end,
+        "Your health, power and cast bar in one block under your character. "
+            .. "Berry Mode keeps its own on / off for this (off until you turn it on).", L, -8, CW)
+    W.Note(panel, "Move them with the bee button's unlock, like the other panes.", L, -32, CW)
+    local rp = panel:Add(W.Check(panel, "Replace Blizzard's personal resource display",
+        function() return DB().replacePRD ~= false end,
+        function(v) DB().replacePRD = v; Refresh() end, CW), L, -58)
+    rp.tooltip = "Turns Blizzard's health and power bars under your character off while ours show (changed out of combat)."
+    local hc = panel:Add(W.Check(panel, "Hide Blizzard's cast bar",
+        function() return DB().hideCastBar ~= false end,
+        function(v) DB().hideCastBar = v; Refresh() end, CW), L, -80)
+    hc.tooltip = "While ours shows (it sits along the bottom of the bars while you cast). Changed out of combat."
+    local de = panel:Add(W.Check(panel, "Druid: energy bar in caster and Travel Form",
+        function() return R().druidEnergy == true end,
+        function(v) R().druidEnergy = v; Refresh() end, CW), L, -102)
+    de.tooltip = "An energy bar under mana while you are not in Cat Form (in Cat or Bear Form the form's power shows anyway)."
+    local st = panel:Add(W.Check(panel, "Swing timer along the top line",
+        function() return C() and C().SwingTopOn() end,
+        function(v) if C() then C().SetSwingTopOn(v) end end, CW), L, -124)
+    st.tooltip = "A diamond runs along the bars' top line with your swing: left to right in melee, right to "
+        .. "left for ranged. For ranged, a thin white arrow points up at where the last half second starts "
+        .. "(stand still from there for the shot). The same timing as the swing timer on your target's nameplate. "
+        .. "Berry Mode keeps its own on / off for this (off until you turn it on)."
+    W.Header(panel, "Size (in grid boxes)", RX, -8, CW)
+    SizedSlider(panel, "block", "width", "Bar width", 4, 60, RX, -34, CW)
+    SizedSlider(panel, "block", "health", "Health height", 1, 6, RX, -80, 104)
+    SizedSlider(panel, "block", "power", "Power height", 1, 6, RX + 113, -80, 104)
+    SizedSlider(panel, "block", "cast", "Cast height", 1, 6, RX + 226, -80, 104)
+    W.Note(panel, "The grid size is on the Cooldowns tab.", RX, -128, CW)
+end
+
+-- the colours and shading page
+local function BuildResLook(panel)
     local L, RX, CW = 24, 400, 330
     local GMAX = (C() and C().GRADIENT_MAX) or 0.7
     local CMAX = (C() and C().CYLINDER_MAX) or 0.9
-    W.Header(panel, "Resource display", L, -8, CW)
+    W.Header(panel, "Shading", L, -8, CW)
     panel:Add(W.Slider(panel, "Background opacity", 0, 100, 5,
         function() return math.floor((R().alpha or 1) * 100 + 0.5) end,
         function(v) R().alpha = v / 100; Refresh() end, W.percentInt, 300), L, -34)
@@ -179,23 +213,12 @@ local function BuildResources(panel)
     panel:Add(W.Slider(panel, "Cylinder shading (top / bottom)", 0, 100, 5,
         function() return math.floor(math.min((R().cylinder or 0) / CMAX, 1) * 100 + 0.5) end,
         function(v) R().cylinder = v / 100 * CMAX; Refresh(); panel:SyncAll() end, NoneOrPercent, 300), L, -126)
-    W.Header(panel, "Druid", L, -180, CW)
-    local de = panel:Add(W.Check(panel, "Energy bar in caster and Travel Form",
-        function() return R().druidEnergy == true end,
-        function(v) R().druidEnergy = v; Refresh() end, 300), L, -206)
-    de.tooltip = "An energy bar under mana while you are not in Cat Form (in Cat or Bear Form the form's power shows anyway)."
-    W.Header(panel, "Cast bar", L, -240, CW)
-    local hc = panel:Add(W.Check(panel, "Hide Blizzard's cast bar",
-        function() return DB().hideCastBar ~= false end,
-        function(v) DB().hideCastBar = v; Refresh() end, 300), L, -266)
-    hc.tooltip = "While ours shows (it sits along the bottom of the bars while you cast). Changed out of combat."
-    W.Note(panel, "Sizes and placing are on the Cooldown panes page. The display shows while the cooldown panes are on.",
-        L, -296, CW)
+    W.Note(panel, "The pet frame uses these too.", L, -170, CW)
     panel:Add(W.Button(panel, "Reset", 120, function()
         if C() then C().ResetResources() end
         panel:SyncAll()
-        ns.Print("resource display settings reset.")
-    end), L, -340)
+        ns.Print("resource bar colours and shading reset.")
+    end), L, -200)
 
     W.Header(panel, "Bar colours", RX, -8, CW)
     for i, res in ipairs(RES) do
@@ -203,14 +226,6 @@ local function BuildResources(panel)
     end
     W.Note(panel, "Click a colour to change it. The swatch previews the gradient and cylinder shading set on the left.",
         RX, -34 - #RES * 28 - 6, CW)
-    W.Header(panel, "Swing timer", RX, -300, CW)
-    local st = panel:Add(W.Check(panel, "Swing timer along the top line",
-        function() return C() and C().SwingTopOn() end,
-        function(v) if C() then C().SetSwingTopOn(v) end end, CW), RX, -326)
-    st.tooltip = "A diamond runs along the bars' top line with your swing: left to right in melee, right to "
-        .. "left for ranged. For ranged, a thin white arrow points up at where the last half second starts "
-        .. "(stand still from there for the shot). The same timing as the swing timer on your target's nameplate. "
-        .. "Berry Mode keeps its own on / off for this (off until you turn it on)."
 end
 
 -- the pet frame page
@@ -221,12 +236,12 @@ local function BuildPet(panel)
         function() local berry = ns.BerryMode and ns.BerryMode(); return berry and P().showBerry == true or (not berry and P().show ~= false) end,
         function(v) if ns.BerryMode and ns.BerryMode() then P().showBerry = v and true or false else P().show = v and true or false end; Refresh() end, 22), L, -5)
     on.tooltip = "Your pet in the resource bars' style: its name, health (its level at the left end, its mood at the "
-        .. "right), its power and a thin experience bar while it can still level; its debuffs above and its skills "
-        .. "with their cooldowns below. Hover any of it for the game's tooltip; nothing on it is clicked. "
+        .. "right), its power and a thin experience bar; its debuffs above and its skills with their cooldowns below. "
+        .. "Hover any of it for the game's tooltip; right-click the mood face for the pet's menu. "
         .. "Berry Mode keeps its own on / off for this (off until you turn it on)."
     W.Header(panel, "Pet frame", L + 24, -8, CW - 24)
-    W.Note(panel, "Free-standing: move it with the other panes (the bee button, or \"Unlock the panes\" on the "
-        .. "first page). It follows the resource display's colours and shading.", L, -32, 700)
+    W.Note(panel, "Free-standing: move it with the bee button's unlock, like the other panes. It uses the resource "
+        .. "bars' colours and shading.", L, -32, 700)
     local hb = panel:Add(W.Check(panel, "Hide the game's pet frame meanwhile",
         function() return P().hideBlizzard ~= false end,
         function(v) P().hideBlizzard = v and true or false; Refresh() end, CW), L, -72)
@@ -245,34 +260,39 @@ local function BuildPet(panel)
     S("Debuff icon size", "debuff", 12, 48, 20, RX, -244)
 end
 
-local function Build(panel)
-    -- three pages: our cooldown panes, our resource display (the block's bars), the pet frame
+-- pages on a tab: a row of buttons along the top, one page showing at a time
+local function Pages(panel, list)
     local pages, buttons = {}, {}
-    local function Page(key, title, build, x)
+    for i, e in ipairs(list) do
         local pg = CreateFrame("Frame", nil, panel)
         pg:SetPoint("TOPLEFT", panel, "TOPLEFT", 0, -34)
         pg:SetPoint("BOTTOMRIGHT", panel, "BOTTOMRIGHT", 0, 0)
         W.Panel(pg)
-        local ok, err = pcall(build, pg)
-        if not ok then ns.Print("|cffff5555error building " .. title .. ":|r " .. tostring(err)) end
+        local ok, err = pcall(e.build, pg)
+        if not ok then ns.Print("|cffff5555error building " .. e.title .. ":|r " .. tostring(err)) end
         pg:Hide()
-        pages[key] = pg
-        local b = W.Button(panel, title, 150, function() panel.ShowPage(key) end)
-        b:SetPoint("TOPLEFT", panel, "TOPLEFT", x, -6)
-        buttons[key] = b
+        pages[e.key] = pg
+        if #list > 1 then
+            local b = W.Button(panel, e.title, 150, function() panel.ShowPage(e.key) end)
+            b:SetPoint("TOPLEFT", panel, "TOPLEFT", 24 + (i - 1) * 156, -6)
+            buttons[e.key] = b
+        end
     end
     function panel.ShowPage(key)
         for k, pg in pairs(pages) do
             pg:SetShown(k == key)
             if k == key then pg:SyncAll() end
-            local fs = buttons[k].GetFontString and buttons[k]:GetFontString()
+            local fs = buttons[k] and buttons[k].GetFontString and buttons[k]:GetFontString()
             if fs then fs:SetTextColor(k == key and 1 or 0.7, k == key and 0.82 or 0.7, k == key and 0 or 0.7) end
         end
         panel.page = key
     end
-    Page("panes", "Cooldown panes", BuildPanes, 24)
-    Page("prd", "Resource display", BuildResources, 180)
-    Page("pet", "Pet frame", BuildPet, 336)
+    panel.ShowPage(list[1].key)
+    panel.OnSync = function() local pg = pages[panel.page]; if pg then pg:SyncAll() end end
+end
+
+local function Build(panel)
+    Pages(panel, { { key = "panes", title = "Cooldown panes", build = BuildPanes } })
     local open = W.Button(panel, "Open Blizzard's Cooldown Manager", 240, OpenBlizzardSettings)
     open:SetPoint("TOPRIGHT", panel, "TOPRIGHT", -24, -6)
     open.tooltip = "Choose what is tracked (Essential, Utility, Tracked Buffs, Tracked Bars). Our panes show it; "
@@ -282,8 +302,15 @@ local function Build(panel)
         GameTooltip:SetOwner(self, "ANCHOR_TOP"); GameTooltip:SetText(self.tooltip, 1, 1, 1, 1, true); GameTooltip:Show()
     end)
     open:HookScript("OnLeave", function() if _G.GameTooltip then GameTooltip:Hide() end end)
-    panel.ShowPage("panes")
-    panel.OnSync = function() local pg = pages[panel.page]; if pg then pg:SyncAll() end end
+end
+
+local function BuildResourceTab(panel)
+    Pages(panel, {
+        { key = "bars", title = "Resource bars", build = BuildResBars },
+        { key = "look", title = "Colours and shading", build = BuildResLook },
+        { key = "pet", title = "Pet frame", build = BuildPet },
+    })
 end
 
 ns.RegisterTab({ key = "cooldowns", title = "Cooldowns", order = 2.5, Build = Build })
+ns.RegisterTab({ key = "resources", title = "Resource bars", order = 2.1, Build = BuildResourceTab })

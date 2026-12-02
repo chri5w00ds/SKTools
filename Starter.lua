@@ -18,18 +18,11 @@ ns.STARTER = {
             ["SHIFT-RightButton"] = "bars",
         },
         count = 3,
-        detached = false,
-        enabled = true,
         fill = "wide",
         free = true,
-        includeOwn = false,
-        locked = false,
         order = {},
-        point = { "CENTER", "CENTER", 0, 0 },
-        size = 32,
         skip = {},
         sort = "alpha",
-        toggleAngle = 150,
     },
     db = {
         compactAlone = false,
@@ -161,7 +154,6 @@ ns.STARTER = {
                 size = 30,
             },
             grid = 8,
-            hideBlizzard = true,
             hideCastBar = true,
             items = {
                 cap = 2,
@@ -204,26 +196,6 @@ ns.STARTER = {
             size = 34,
             x = -3,
             y = 0,
-        },
-        cursor = {
-            altTip = {
-                berryEnabled = false,
-                enabled = true,
-            },
-            glow = {
-                alpha = 1,
-                berryEnabled = false,
-                color = {
-                    b = 1,
-                    g = 0.8196,
-                    r = 0.3098,
-                },
-                combatOnly = true,
-                enabled = false,
-                pulse = false,
-                shadow = 0.7,
-                size = 68,
-            },
         },
         feral = {
             badge = true,

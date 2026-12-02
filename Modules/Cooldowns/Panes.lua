@@ -68,7 +68,6 @@ ns.CDM_DEFAULTS = {
     berryEnabled = false,     -- Berry Mode keeps its own switch, off until turned on
     snap         = true,      -- moved panes snap to a grid (the buff widgets' too)
     grid         = 8,
-    hideBlizzard = true,      -- Blizzard's Cooldown Manager panes invisible (they keep updating: ours read them)
     replacePRD   = true,      -- Blizzard's personal resource display off while the block shows health and power
     swingTop     = true,      -- swing timer along the block's top line
     swingTopBerry = false,    -- (Berry Mode keeps its own on / off for it, off until turned on)
@@ -77,7 +76,8 @@ ns.CDM_DEFAULTS = {
     -- x, y: from the middle of the screen to each pane's fixed edge: the bottom of the Essential icons
     -- and of the tracked buffs (they grow up), the top of the others
     -- sizes in pixels; while snapping to the grid they are taken in whole grid boxes
-    block   = { x = 0,    y = -136, width = 224, health = 16, power = 8, cast = 16 },
+    -- our resource bars (health, power, cast): their own on / off, apart from the cooldown panes
+    block   = { x = 0,    y = -136, width = 224, health = 16, power = 8, cast = 16, show = true, showBerry = false },
     essential = { x = 0,  y = -135, size = 40, cap = 6 },      -- a pixel above the bars: their frames share a line
     buffs   = { x = 0,    y = -87,  size = 32, cap = 6 },
     utility = { x = 0,    y = -200, size = 32, cap = 7 },
@@ -124,6 +124,14 @@ end
 -- on: its own switch for the mode in use (off in Berry Mode until turned on there: see Core.lua)
 local function On()
     return db and ns.FeatureOn(db) or false
+end
+
+-- our resource bars (the block): their own switch, for the mode in use (Berry Mode: off until turned on)
+local function ResOn()
+    local t = db and db.block
+    if type(t) ~= "table" then return false end
+    if ns.BerryMode and ns.BerryMode() then return t.showBerry == true end
+    return t.show ~= false
 end
 
 -- one pane: the panes on, and that pane not switched off on its own
@@ -1677,7 +1685,7 @@ end
 local function DrawBlock()
     local p = panes.block or MakePane("block", "Cooldowns: health, power, cast bar")
     local s = Settings("block")
-    if not PaneOn("block") then Forget(p); p:Hide(); return end
+    if not ResOn() then Forget(p); p:Hide(); return end
     if not p.cast then
         p.cast = MakeBar(p)
         p.cast:SetScript("OnUpdate", ns.Timed("Cooldown panes", function(self) if cast.active then CastFrame(self) end end))
@@ -1855,7 +1863,7 @@ local DEBUFF_COLORS = {
 local NUM_PET_SLOTS = _G.NUM_PET_ACTION_SLOTS or 10
 
 local function PetOn()
-    if not On() then return false end
+    if not db then return false end
     local s = db.pet
     if type(s) ~= "table" then return false end
     if ns.BerryMode and ns.BerryMode() then return s.showBerry == true end
@@ -2322,7 +2330,7 @@ end
 -- Blizzard's personal resource display: off while our block shows health and power
 local prdOff = false
 local function PRD()
-    local want = PaneOn("block") and db.replacePRD
+    local want = ResOn() and db.replacePRD
     if InCombat() then return end
     if want and not prdOff then
         if pcall(SetCVar, "nameplateShowSelf", "0") then prdOff = true end
@@ -2337,7 +2345,7 @@ local castHidden = false
 local function CastBar()
     local f = _G.PlayerCastingBarFrame
     if type(f) ~= "table" or not f.SetUnit or InCombat() then return end
-    local want = PaneOn("block") and db.hideCastBar ~= false
+    local want = ResOn() and db.hideCastBar ~= false
     if want and not castHidden then
         if pcall(f.SetUnit, f, nil) then castHidden = true; pcall(f.Hide, f) end
     elseif not want and castHidden then
@@ -2360,9 +2368,10 @@ end
 local function Update()
     if not db then return end
     local bw = ns.Buffs and ns.Buffs.Settings and ns.Buffs.Settings()
-    ShowGrid(On() and (db.unlocked == true or (bw and bw.unlocked == true)) or false)
-    HideBlizzard(On() and db.hideBlizzard)
-    state.blizzard = _G.EssentialCooldownViewer and (db.hideBlizzard and "made invisible" or "left showing") or "no Cooldown Manager found"
+    ShowGrid(db.unlocked == true or (bw and bw.unlocked == true) or false)
+    -- one switch: our cooldown panes on, Blizzard's invisible (they keep running: ours read them); off, theirs back
+    HideBlizzard(On())
+    state.blizzard = _G.EssentialCooldownViewer and (On() and "made invisible" or "left showing") or "no Cooldown Manager found"
     Safe("resource bars", DrawBlock)
     Safe("essential pane", DrawIconPane, "essential", "Cooldowns: essential")
     Safe("tracked buffs pane", DrawIconPane, "buffs", "Cooldowns: tracked buffs")
@@ -2418,6 +2427,15 @@ driver:SetScript("OnEvent", function(_, event)
         if type(root.cooldowns.gear) ~= "table" and type(root.cooldowns.items) == "table" then
             root.cooldowns.gear = { size = root.cooldowns.items.size, cap = 6 }
         end
+        -- 3.28.0: the resource bars got their own on / off (they showed with the cooldown panes): it
+        -- starts as they were; Blizzard's panes are made invisible whenever ours show (no switch of its own)
+        local cdb = root.cooldowns
+        if type(cdb.block) == "table" and cdb.block.showBerry == nil and cdb.enabled ~= nil then
+            local was = cdb.block.show ~= false
+            cdb.block.show = was and cdb.enabled ~= false
+            cdb.block.showBerry = was and cdb.berryEnabled == true
+        end
+        cdb.hideBlizzard = nil
         DeepFill(root.cooldowns, ns.CDM_DEFAULTS)
         db = root.cooldowns
         driver:Show()
@@ -2430,6 +2448,14 @@ ns.Cooldowns = {
     -- the pet's mood (1 unhappy, 2 content, 3 happy) or nil, read the pet frame's way (the buff widgets' Feed Pet)
     PetMood = function() return (PetMood()) end,
     SwingTopOn = function() return SwingTopOn() end,
+    -- the resource bars' own on / off (Berry Mode keeps its own)
+    ResOn = function() return ResOn() end,
+    SetResOn = function(v)
+        if not db then return end
+        db.block = db.block or {}
+        if ns.BerryMode and ns.BerryMode() then db.block.showBerry = v and true or false else db.block.show = v and true or false end
+        layoutGen = layoutGen + 1; Update()
+    end,
     SetSwingTopOn = function(v)
         if not db then return end
         if ns.BerryMode and ns.BerryMode() then db.swingTopBerry = v and true or false else db.swingTop = v and true or false end
@@ -2464,6 +2490,53 @@ ns.Cooldowns = {
         print(("  pet mood: GetPetHappiness says %s; the game's pet frame icon: %s; mood buff: %s; using: %s"):format(
             tostring(moodSeen.call or "-"), tostring(moodSeen.icon or "-"), tostring(moodSeen.buff or "-"),
             tostring(panes.pet and panes.pet.data and panes.pet.data.moodFrom or "nothing")))
+        -- where this client keeps the mood: every aura on the pet, every named part of the game's pet frame
+        do
+            local names = {}
+            for _, filter in ipairs({ "HELPFUL", "HARMFUL" }) do
+                for i = 1, 40 do
+                    local n, sid
+                    if C_UnitAuras and C_UnitAuras.GetAuraDataByIndex then
+                        local ok, a = pcall(C_UnitAuras.GetAuraDataByIndex, "pet", i, filter)
+                        if not (ok and type(a) == "table") then break end
+                        n, sid = Plain(a.name), Plain(a.spellId)
+                    elseif _G.UnitAura then
+                        local ok, a1, _, _, _, _, _, _, _, _, a10 = pcall(UnitAura, "pet", i, filter)
+                        if not (ok and a1) then break end
+                        n, sid = Plain(a1), Plain(a10)
+                    else
+                        break
+                    end
+                    names[#names + 1] = tostring(n) .. (sid and ("#" .. sid) or "")
+                end
+            end
+            print("  pet auras: " .. (#names > 0 and table.concat(names, ", ") or "none"))
+            local parts = {}
+            local function Walk(f, depth)
+                if type(f) ~= "table" or depth > 4 then return end
+                local okN, n = pcall(f.GetName, f)
+                n = okN and Plain(n)
+                if type(n) == "string" and n:lower():find("happ") or (type(n) == "string" and n:lower():find("mood")) or (type(n) == "string" and n:lower():find("loyal")) then
+                    local shown = f.IsShown and f:IsShown() and "shown" or "hidden"
+                    local tc = ""
+                    if f.GetTexCoord then local ok, l, t = pcall(f.GetTexCoord, f); if ok then tc = (" coords %.3f,%.3f"):format(Plain(l) or -1, Plain(t) or -1) end end
+                    local tx = ""
+                    if f.GetTexture then local ok, t = pcall(f.GetTexture, f); if ok and t then tx = " tex " .. tostring(Plain(t)) end end
+                    local at = ""
+                    if f.GetAtlas then local ok, a = pcall(f.GetAtlas, f); if ok and a then at = " atlas " .. tostring(Plain(a)) end end
+                    parts[#parts + 1] = n .. " (" .. shown .. tc .. tx .. at .. ")"
+                end
+                if f.GetRegions then for _, r in ipairs({ f:GetRegions() }) do Walk(r, depth + 1) end end
+                if f.GetChildren then for _, c in ipairs({ f:GetChildren() }) do Walk(c, depth + 1) end end
+            end
+            Walk(_G.PetFrame, 0)
+            for k, v in pairs(_G) do
+                if type(k) == "string" and k:find("^Pet") and (k:lower():find("happ") or k:lower():find("mood")) then
+                    parts[#parts + 1] = "global " .. k .. " = " .. type(v)
+                end
+            end
+            print("  pet frame mood parts: " .. (#parts > 0 and table.concat(parts, "; ") or "none found"))
+        end
         print(("  pet experience: GetPetExperience says %s; the game's pet experience bar: %s; using: %s"):format(
             tostring(xpSeen.call or "-"), tostring(xpSeen.bar or "-"),
             tostring(panes.pet and panes.pet.data and panes.pet.data.xpFrom or "nothing")))

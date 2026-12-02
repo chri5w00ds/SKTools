@@ -75,6 +75,9 @@ function ns.InitDB()
     -- the action bar tint is gone (3.7.0)
     if type(acc.range) == "table" then acc.range.tint = nil end
     if type(char.profile) == "table" and type(char.profile.range) == "table" then char.profile.range.tint = nil end
+    -- the cursor glow and Alt tooltips are gone (3.28.0)
+    if type(acc.range) == "table" then acc.range.cursor = nil end
+    if type(char.profile) == "table" and type(char.profile.range) == "table" then char.profile.range.cursor = nil end
     if type(acc.charProfiles) ~= "table" then acc.charProfiles = {} end
     for _, k in ipairs(PARTS) do
         if type(acc[k]) ~= "table" then acc[k] = {} end
@@ -309,9 +312,9 @@ local TAB_ALIASES = {
     action = "action", mouseover = "action", bars = "action",
     quests = "quests", quest = "quests", tracker = "quests",
     widgets = "widgets", buffs = "widgets",
-    cursor = "cursor",
     keybinds = "keybinds", keys = "keybinds",
-    cooldowns = "cooldowns", cd = "cooldowns", prd = "cooldowns",
+    cooldowns = "cooldowns", cd = "cooldowns",
+    resources = "resources", resource = "resources", res = "resources", prd = "resources", pet = "resources",
     nameplate = "nameplate", nameplates = "nameplate", plates = "nameplate", marks = "nameplate", range = "nameplate",
     profiles = "profiles", profile = "profiles",
     buttons = "buttons", box = "buttons",
@@ -520,15 +523,14 @@ local DEBUG = {
     totems = function(out) if ns.Totems and ns.Totems.Debug then ns.Totems.Debug(out) end end,
     cd = function(out) if ns.Cooldowns and ns.Cooldowns.Debug then ns.Cooldowns.Debug(out) end end,
     box = function(out) if ns.ButtonBox and ns.ButtonBox.Probe then ns.ButtonBox.Probe(out) end end,
-    daynight = function(out) if ns.ButtonBox and ns.ButtonBox.DayNightDebug then ns.ButtonBox.DayNightDebug(out) end end,
     tracker = function(out) if ns.QuestTracker and ns.QuestTracker.Debug then ns.QuestTracker.Debug(out) end end,
 }
-local DEBUG_LIST = "plates | platelist | icons | buffs | totems | cd | box | daynight | tracker"
+local DEBUG_LIST = "plates | platelist | icons | buffs | totems | cd | box | tracker"
 
 local function Help()
     ns.Print("version " .. tostring(ns.version) .. " - commands:")
     print("  /skt  - open or close the settings window")
-    print("  /skt db | mouseover | quests | widgets | cursor | keybinds | cooldowns | nameplate | buttons | profiles  - open that tab")
+    print("  /skt db | mouseover | quests | widgets | keybinds | cooldowns | resources | nameplate | buttons | profiles  - open that tab")
     print("  /skt map [search]  - the Profession DB window (/skt map help for more)")
     print("  /skt minimap  - open or close the minimap button box")
     print("  /skt marks help  - quest marks: test mode, debug, quest-starter mobs")

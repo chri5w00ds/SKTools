@@ -1636,10 +1636,61 @@ local function FriendlyBuffs(plate, friendly)
     end
 end
 
-local function Add(unit)
+-- the unit a plate shows now (the game hands plates from one unit to the next)
+local function PlateUnit(plate)
+    if type(plate) ~= "table" then return nil end
+    local t = plate.namePlateUnitToken
+    if not t and type(plate.UnitFrame) == "table" then t = plate.UnitFrame.unit end
+    return Plain(t)
+end
+
+-- A plate still listed under the enemy it used to show, now shown for someone else (its "removed"
+-- notice came late or not at all): the twice-a-second re-quietening below would keep hiding that
+-- unit's name and bar - a friendly plate gone entirely until a reload. So before each pass the list
+-- is checked against what each plate shows now, and a plate that moved on is given back.
+local Add
+local function CheckActive()
+    local moved
+    for unit, pl in pairs(active) do
+        local now = PlateUnit(pl.plate)
+        -- no unit on it: moved on only if the game has put the plate away too (a client that does
+        -- not keep the unit on its plates must not lose them all)
+        local gone = now == nil and not (pl.plate.IsVisible and pl.plate:IsVisible())
+        if (now ~= nil and now ~= unit) or gone then
+            moved = moved or {}
+            moved[#moved + 1] = { unit = unit, pl = pl, now = now }
+        end
+    end
+    for _, m in ipairs(moved or {}) do
+        if active[m.unit] == m.pl then
+            active[m.unit] = nil
+            -- still ours under its new token (an enemy it was added for): keep it; else hand it back
+            if not (m.now and active[m.now] == m.pl) then
+                Release(m.pl)
+                lateLog.stale = (lateLog.stale or 0) + 1
+                lateLog.lastStale = tostring(m.unit) .. " -> " .. tostring(m.now)
+                if m.now and IsEnemy(m.now) then Add(m.now) end
+            end
+        end
+    end
+end
+
+function Add(unit)
     if not db then return end
     local plate = C_NamePlate and C_NamePlate.GetNamePlateForUnit and C_NamePlate.GetNamePlateForUnit(unit)
     local enemy = IsEnemy(unit)
+    -- this plate still listed under someone else (its "removed" notice not come yet): let go of that first
+    local old = type(plate) == "table" and plates[plate] or nil
+    if old then
+        for u, p in pairs(active) do
+            if p == old and u ~= unit then
+                active[u] = nil
+                lateLog.stale = (lateLog.stale or 0) + 1
+                lateLog.lastStale = tostring(u) .. " -> " .. tostring(unit)
+            end
+        end
+        if not enemy and old.quiet then Release(old) end
+    end
     if type(plate) == "table" then pcall(FriendlyBuffs, plate, not enemy) end
     if not db.enabled then return end
     if not enemy then
@@ -1925,6 +1976,7 @@ driver:SetScript("OnUpdate", function(_, elapsed)
     -- Blizzard re-shows things now and then: keep them quiet and the CC icon in place
     if slow >= 0.5 then
         slow = 0
+        CheckActive()
         EachActive(function(pl) QuietPlate(pl); PlaceCC(pl); ApplyScale(pl) end)
     end
 end)
@@ -1972,6 +2024,7 @@ driver:SetScript("OnEvent", function(_, event, unit, arg2, arg3)
     if event == "PLAYER_TARGET_CHANGED" then EachActive(Static); return end
     if event:find("^PLAYER_SOFT_") then
         softBurst = 0.6
+        CheckActive()
         Rescan()
         EachActive(function(pl) Static(pl); QuietPlate(pl); PlaceCC(pl) end)
         return
@@ -2097,6 +2150,7 @@ ns.Plates = {
         print(("  picked up late: %d (last: %s); setup steps that failed: %d%s"):format(lateLog.late,
             tostring(lateLog.lastLate or "-"), lateLog.stepErrors,
             lateLog.lastError and (" (last: " .. lateLog.lastError .. ")") or ""))
+        print(("  plates given back after the game moved them on: %d (last: %s)"):format(lateLog.stale or 0, tostring(lateLog.lastStale or "-")))
         for unit, pl in pairs(active) do
             local uf = pl.plate.UnitFrame
             local kids = {}

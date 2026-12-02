@@ -7,7 +7,8 @@ A set of interface tools in one addon for **WoW Forever**.
 | Profession DB | Search materials and mobs, pin their locations on the world map and minimap (Leatherworking, Tailoring data) |
 | Action Bar | Tints action bar icons when out of range or short on mana, rage, energy or focus; bars that hide until hovered |
 | Nameplates | Enemy nameplates with quest counters, quest-starter icon and rare glow, class sets (combo points, Hunter range crescent, skill icons, Shaman totems), GCD meter |
-| Cooldowns | Our own panes for Blizzard's Cooldown Manager, with health, power and cast bars |
+| Resource bars | Our health, power and cast bars (with a swing timer), their colours, and a pet frame |
+| Cooldowns | Our own panes for Blizzard's Cooldown Manager |
 | Widgets | Personal and missing class buff icons |
 | Button Box | Gathers the buttons other addons put round the minimap into one box |
 
@@ -23,7 +24,7 @@ corner portrait.
 ## Use
 
 - **`/skt`**, the bee button (right-click) or the AddOns drop-down opens the settings window, with one
-  tab per part. `/skt db | mouseover | quests | widgets | cursor | keybinds | cooldowns | nameplate | buttons | profiles` opens a tab directly.
+  tab per part. `/skt db | mouseover | quests | widgets | keybinds | cooldowns | resources | nameplate | buttons | profiles` opens a tab directly.
 - **Profession DB window**: the book button on the world map, a right-click on the minimap
   button, or `/skt map` (`/skt map <text>` searches). Opened while the world map is up it sits beside
   the map in a narrow layout and closes and re-opens with the map; opened on its own it is the
@@ -35,12 +36,8 @@ corner portrait.
 
 The **Button Box** tab gathers the round buttons other addons add to the minimap into one box.
 
-- **Attached:** the bee button sits on the minimap's left edge (Shift+left-click to release it). Left-click opens
-  the box beside it, right-click opens these settings.
-- **Detached:** tick "Detach from the minimap" and the box becomes free-standing; drag it by
-  its top strip to any point on the screen ("Attach" on the strip puts it back). "Lock" stops
-  it being dragged by accident.
-- **Icon size:** the slider scales the buttons in the box (20 to 64 px).
+- The bee button sits on the minimap's left edge (Shift+left-click to release it). Left-click opens
+  the box beside it, right-click opens these settings. Every button in the box is the bee's size.
 - **Order:** Alphabetical, or Manual, where you drag the buttons inside the box into your own
   order. A button that turns up later goes last.
 - **Layout:** "Icons wide" fills rows of N left to right; "Icons tall" fills columns of N top to
@@ -48,8 +45,7 @@ The **Button Box** tab gathers the round buttons other addons add to the minimap
 - **Which buttons:** the list on the right shows every button found; untick one to leave it
   on the minimap. The old stand-alone SKTools minimap button is gone: the bee button replaces it. Blizzard's own buttons (tracking, mail, calendar, zoom...) are never touched.
 
-Buttons are only moved, never changed, and go back exactly as they were when you untick them
-or turn the box off. `/skt buttons` opens the tab. The box settings are always account-wide.
+Buttons are only moved, never changed, and go back exactly as they were when you untick them. `/skt buttons` opens the tab. The box settings are always account-wide.
 
 **Bee button:** always on screen, on the minimap's left edge by default. Left-click opens/closes the box, right-click opens the SKTools settings, Shift+left-click releases it so you can drag it anywhere, Shift+right-click snaps it back to the minimap.
 
@@ -118,9 +114,17 @@ On the game's own nameplates Blizzard's shared crowd-control icon is moved aside
 shows ("Move CC icons aside"). Position, size, colours and the range settings are on the Nameplate
 tab under **Range crescent**. `docs/HunterBar.md` describes how the range detection works.
 
+## Resource bars
+
+The **Resource bars** tab (after Nameplates): your health, power and cast bar in one block under your
+character, with its own on / off (off in Berry Mode until turned on there). It can replace Blizzard's
+personal resource display and cast bar, show a Druid's energy in caster form, and carry a swing timer
+along its top line. Sizes are in grid boxes. A second page sets the bar colours and shading (the pet
+frame uses them too); the third is the pet frame. Move the bars with the bee button's unlock.
+
 ## Pet frame
 
-Your pet in the resource bars' style (Cooldowns tab, Pet frame page): its name above; its health with
+Your pet in the resource bars' style (Resource bars tab, Pet frame page): its name above; its health with
 its level at the left end and its mood at the right - a face that smiles (happy), is straight (content)
 or frowns and pulses (unhappy); its power; and a thin experience bar. Its
 debuffs sit in a row above (border by type, time left under each), its skills from the pet bar below
@@ -155,6 +159,12 @@ Data files live in `Modules/ProfessionDB/Data/` and call
 Because of the GPLv3 data, the combined addon is licensed GPLv3 (`LICENSE.txt`).
 
 ## Changes
+
+3.28.0: Settings tidy-up. Button Box: always gathers (its on / off is gone); the detached box, its lock and the icon size (only the detached box used it) are gone, as are the day/night button's map opening and the Open / close box button (the bee does that). New Resource bars tab after Nameplates: the resource bars with their own on / off (Berry Mode keeps its own), replacing Blizzard's resource display and cast bar, Druid energy, the swing timer and sizes; a Colours and shading page; the Pet frame page. The resource bars and pet frame no longer need the cooldown panes on. Cooldowns: one switch, "Use our cooldown panes" (on: ours show and Blizzard's are made invisible; off: Blizzard's come back); "Unlock the panes" is gone (the bee button unlocks). The Cursor tab and its glow and Alt tooltips are gone (Media/CursorGlow.tga, Media/CursorShadow.tga). Old settings for all of these are cleared.
+
+3.27.2: Fixed: friendly nameplates could vanish entirely (no name either) until a reload. When the game handed an enemy's plate on to a friendly unit and its "removed" notice came late or not at all, the plate stayed listed as the enemy's and its name and bar were hidden again twice a second. Plates that moved on are now given back at once, and the list is checked against what each plate shows before every pass. A late "removed" notice no longer takes a plate away from the enemy it now shows. /skt debug plates counts plates given back this way.
+
+3.27.1: /skt debug cd lists every aura on your pet and every part of the game's pet frame named for happiness, mood or loyalty, to find where this client keeps the pet's mood.
 
 3.27.0: Buff widgets: Feed Pet can take a side slot (Hunters; the "Feed Pet" button in the slot picker). It lights up while your pet is out, alive and less than happy (content or unhappy), and goes once it is happy again. The mood is read the pet frame's way.
 

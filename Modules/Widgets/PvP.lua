@@ -4,7 +4,7 @@
   The game's own PvP icon (your faction's, or the free-for-all one) while you
   are flagged for PvP, hidden otherwise. While the flag is wearing off, a
   countdown under it. Moved and resized with the other widgets (Widgets tab,
-  "Unlock the panes"); Berry Mode keeps its own on / off for it (off until
+  "Unlock widgets"); Berry Mode keeps its own on / off for it (off until
   turned on).
 ---------------------------------------------------------------------------]]
 

@@ -2,15 +2,10 @@
   SKTools - Minimap button box
 
   Gathers the round buttons other addons put round the minimap into one tidy
-  box. Two ways to have it:
-
-    attached   a small bee button sits on the minimap; click it and the box
-               opens beside it (click again to close)
-    detached   the box is free-standing: drag it by its top strip to any
-               point on the screen
+  box: a small bee button sits on the minimap; click it and the box opens
+  beside it (click again to close).
 
   Settings (Button Box tab):
-    icon size            how big the buttons are in the box
     order                alphabetical, or the order you drag them into
     layout               N icons wide (rows fill left to right) or
                          N icons tall (columns fill top to bottom)
@@ -18,7 +13,7 @@
 
   Buttons are only moved (re-parented, scaled and re-anchored), never
   changed; each one is handed back exactly as it was when it leaves the box
-  (box turned off, or "leave on minimap" ticked). Their own click, tooltip
+  ("leave on minimap" ticked). Their own click, tooltip
   and menu code keeps working. Blizzard's own minimap buttons (tracking,
   mail, zoom, calendar and so on) are never touched.
 ---------------------------------------------------------------------------]]
@@ -26,22 +21,14 @@
 local ADDON, ns = ...
 
 local W = ns.W
-local atan2 = math.atan2 or _G.atan2
 
 ns.BOX_DEFAULTS = {
-    enabled     = true,
-    dayMap      = true,         -- a left-click on the minimap's day/night button opens the world map
-    dayMapBerry = false,        -- (Berry Mode keeps its own on / off, off until turned on)
-    detached    = false,        -- true: free-standing box, anywhere on screen
-    locked      = false,        -- detached: stop the box being dragged by mistake
-    size        = 32,           -- button size in the box, px
     sort        = "alpha",      -- "alpha" or "manual"
     fill        = "wide",       -- "wide": count icons per row; "tall": count icons per column
     count       = 3,
     autoClose   = false,        -- attached: close when the mouse leaves
     free        = false,        -- the bee button has been released from the minimap and sits where you dragged it
     togglePoint = nil,          -- { point, relPoint, x, y } on UIParent, while released
-    point       = { "CENTER", "CENTER", 0, 0 },     -- detached position on UIParent
     order       = {},           -- manual order: button names
     skip        = {},           -- button name -> true: stays on the minimap
     -- what each click on the bee does: [modifiers .. mouse button] = action (see CLICK_ACTIONS)
@@ -88,7 +75,7 @@ ns.BEE_ACTIONS = {
     { value = "reload",     text = "Reload the UI" },
 }
 
-local GAP, PAD, HEADER = 4, 6, 16
+local GAP, PAD = 4, 6
 local BEE = 31              -- the bee button's size: in the box that opens from it, every button is this size
 
 -- Blizzard's own minimap furniture: never gathered
@@ -114,7 +101,7 @@ local function DeepFill(dst, src)
 end
 
 local db
-local box, content, host, handle, toggle, driver
+local box, content, host, toggle, driver
 local held = {}             -- button -> record
 local known = {}            -- key -> true, every button that could be gathered
 local hooked = {}
@@ -202,15 +189,8 @@ local function Release(btn)
     placing = false
 end
 
-local function ReleaseAll()
-    local list = {}
-    for btn in pairs(held) do list[#list + 1] = btn end
-    for _, btn in ipairs(list) do Release(btn) end
-    dirty = true
-end
-
 local function Scan()
-    if not (db and db.enabled) or not Minimap then return end
+    if not db or not Minimap then return end
     if InCombatLockdown and InCombatLockdown() then pending = true return end
     pending = false
     local changed = false
@@ -286,10 +266,8 @@ end
 
 -- the box that opens from the bee holds the bee too: it takes the corner of the grid that faces
 -- the middle of the screen's edge it sits by (top right when the minimap is top right), and the
--- gathered buttons fill the other cells. A free-standing (detached) box is just the buttons.
+-- gathered buttons fill the other cells
 local PlaceAttached        -- set under "Where the box is"
-local function WithBee() return db and not db.detached end
-local function CellSize() return WithBee() and BEE or db.size end
 local function BeeSide()
     if not toggle then return false, false end
     local tx, ty = toggle:GetCenter()
@@ -304,15 +282,11 @@ end
 local Cell
 -- the grid for n gathered buttons: its size, the bee's cell, and which cell each button takes
 local function Grid(n)
-    local total = n + (WithBee() and 1 or 0)
-    local cols, rows = Geometry(total)
+    local cols, rows = Geometry(n + 1)
     grid.cols, grid.rows, grid.slots = cols, rows, {}
-    local bee
-    if WithBee() then
-        local right, top = BeeSide()
-        grid.beeCol, grid.beeRow = right and (cols - 1) or 0, top and 0 or (rows - 1)
-        bee = CellIndex(grid.beeCol, grid.beeRow, cols, rows)
-    end
+    local right, top = BeeSide()
+    grid.beeCol, grid.beeRow = right and (cols - 1) or 0, top and 0 or (rows - 1)
+    local bee = CellIndex(grid.beeCol, grid.beeRow, cols, rows)
     grid.bee = bee
     for c = 1, cols * rows do
         if c ~= bee and #grid.slots < n then grid.slots[#grid.slots + 1] = c end
@@ -328,7 +302,7 @@ end
 
 local function Place(rec, i, cols, rows)
     local col, row = Cell(grid.slots[i] or i, cols, rows)
-    local size = CellSize()
+    local size = BEE
     local scale = size / rec.nat
     local x = col * (size + GAP) + size / 2
     local y = row * (size + GAP) + size / 2
@@ -374,20 +348,18 @@ local function Layout()
     for i, rec in ipairs(arr) do
         if rec ~= dragging then Place(rec, i, cols, rows) end
     end
-    local size = CellSize()
+    local size = BEE
     local w = cols * size + (cols - 1) * GAP
     local h = rows * size + (rows - 1) * GAP
-    local head = db.detached and HEADER or 0
     content:ClearAllPoints()
-    content:SetPoint("TOPLEFT", box, "TOPLEFT", PAD, -(PAD + head))
+    content:SetPoint("TOPLEFT", box, "TOPLEFT", PAD, -PAD)
     content:SetSize(w, h)
-    box:SetSize(w + 2 * PAD, h + 2 * PAD + head)
-    box.empty:SetShown(#arr == 0 and not WithBee())
+    box:SetSize(w + 2 * PAD, h + 2 * PAD)
     placing = false
     dirty = false
     box.count = #arr
     -- the attached box follows the bee: its grid may have changed shape
-    if WithBee() and toggle and PlaceAttached then PlaceAttached() end
+    if toggle and PlaceAttached then PlaceAttached() end
 end
 
 ----------------------------------------------------------------------
@@ -441,7 +413,7 @@ local function SetBee(open)
     if toggle.icon then
         if open then toggle.icon:SetTexCoord(1, 0, 0, 1) else toggle.icon:SetTexCoord(0, 1, 0, 1) end
     end
-    if open and WithBee() and host then
+    if open and host then
         toggle:SetFrameStrata(host:GetFrameStrata())
         toggle:SetFrameLevel(host:GetFrameLevel() + 6)
     else
@@ -450,31 +422,13 @@ local function SetBee(open)
     end
 end
 
-local function PlaceDetached()
-    local pt = db.point
-    box:ClearAllPoints()
-    box:SetPoint(pt[1] or "CENTER", UIParent, pt[2] or "CENTER", pt[3] or 0, pt[4] or 0)
-end
-
 local function Apply()
     if not box or not db then return end
-    if not db.enabled then
-        ReleaseAll()
-        box:Hide()
-        toggle:Hide()
-        return
-    end
     Scan()
     PlaceToggle()
     toggle:Show()
-    handle:SetShown(db.detached)
     Layout()
-    if db.detached then
-        box:SetClampedToScreen(true)
-        PlaceDetached()
-    else
-        PlaceAttached()
-    end
+    PlaceAttached()
     box:SetShown(boxOpen)
     SetBee(boxOpen)
 end
@@ -507,7 +461,7 @@ local function SlotUnderCursor()
     cx, cy = cx / s, cy / s
     local n = box.count or 0
     local cols, rows = grid.cols, grid.rows
-    local step = CellSize() + GAP
+    local step = BEE + GAP
     local col = math.max(0, math.min(cols - 1, math.floor((cx - l) / step)))
     local row = math.max(0, math.min(rows - 1, math.floor((t - cy) / step)))
     local c = CellIndex(col, row, cols, rows)
@@ -586,7 +540,6 @@ local function Build()
     box = CreateFrame("Frame", "SKToolsButtonBox", UIParent)
     box:SetFrameStrata("HIGH")
     box:SetClampedToScreen(true)
-    box:SetMovable(true)
     box:EnableMouse(true)
     box:Hide()
     W.Skin(box, "inset")            -- the thin bronze-edged navy box: the dialog border is too thick for a small box
@@ -601,51 +554,6 @@ local function Build()
     box:SetScript("OnHide", function() host:Hide() end)
     content = CreateFrame("Frame", nil, host)
     content:SetSize(10, 10)
-    box.empty = box:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall")
-    box.empty:SetPoint("CENTER", content, "CENTER")
-    box.empty:SetText("No minimap\nbuttons found")
-    box.empty:Hide()
-
-    -- the strip you drag a detached box by, with the button that puts it back
-    handle = CreateFrame("Frame", nil, box)
-    handle:SetPoint("TOPLEFT", box, "TOPLEFT", 4, -4)
-    handle:SetPoint("TOPRIGHT", box, "TOPRIGHT", -4, -4)
-    handle:SetHeight(HEADER - 2)
-    handle:EnableMouse(true)
-    handle:RegisterForDrag("LeftButton")
-    local hl = handle:CreateTexture(nil, "BACKGROUND")
-    hl:SetAllPoints()
-    hl:SetColorTexture(W.GOLD[1], W.GOLD[2], W.GOLD[3], 0.12)
-    local title = handle:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall")
-    title:SetPoint("LEFT", 4, 0)
-    title:SetText("Buttons")
-    local attach = CreateFrame("Button", nil, handle)
-    attach:SetSize(40, HEADER - 2)
-    attach:SetPoint("RIGHT", 0, 0)
-    local at = attach:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
-    at:SetPoint("CENTER")
-    at:SetText("Attach")
-    attach:SetScript("OnClick", function()
-        db.detached = false
-        boxOpen = false
-        Apply()
-        if ns.RefreshSettings then ns.RefreshSettings() end
-    end)
-    attach:SetScript("OnEnter", function(self)
-        GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
-        GameTooltip:AddLine("Put the box back on the minimap", 1, 1, 1)
-        GameTooltip:Show()
-    end)
-    attach:SetScript("OnLeave", function() GameTooltip:Hide() end)
-    handle:SetScript("OnDragStart", function()
-        if not db.locked then box:StartMoving() end
-    end)
-    handle:SetScript("OnDragStop", function()
-        box:StopMovingOrSizing()
-        local p, _, rp, x, y = box:GetPoint(1)
-        if p then db.point = { p, rp, x, y } end
-    end)
-    handle:Hide()
 
     -- the bee button: always on screen while the box is on
     toggle = CreateFrame("Button", "SKToolsBoxToggle", UIParent)
@@ -682,7 +590,7 @@ local function Build()
         GameTooltip:Hide()
         self:StartMoving()
         self:SetScript("OnUpdate", function()
-            if box:IsShown() and not db.detached then PlaceAttached() end
+            if box:IsShown() then PlaceAttached() end
         end)
     end)
     toggle:SetScript("OnDragStop", function(self)
@@ -692,7 +600,7 @@ local function Build()
         local p, _, rp, x, y = self:GetPoint(1)
         if p then db.togglePoint = { p, rp or p, x or 0, y or 0 } end
         PlaceToggle()
-        if box:IsShown() and not db.detached then PlaceAttached() end
+        if box:IsShown() then PlaceAttached() end
     end)
     toggle:SetScript("OnEnter", ToggleTooltip)
     toggle:SetScript("OnLeave", function() GameTooltip:Hide() end)
@@ -709,7 +617,7 @@ local function Build()
         if pending then Scan() end
         if box.count ~= ShownCount() then dirty = true end      -- an addon hid or showed its button
         if dirty and not dragging then Layout() end
-        if db.enabled and not db.detached and boxOpen and db.autoClose then
+        if boxOpen and db.autoClose then
             local over = (box.IsMouseOver and box:IsMouseOver()) or (toggle.IsMouseOver and toggle:IsMouseOver())
             box.away = over and 0 or ((box.away or 0) + 0.25)
             if box.away >= 1.2 then
@@ -734,7 +642,7 @@ local function Rescan()
     if not box then return end
     Scan()
     if dirty or box.count ~= ShownCount() then Layout() end
-    if not db.detached and boxOpen then PlaceAttached() end
+    if boxOpen then PlaceAttached() end
 end
 
 -- what each bindable action does
@@ -744,7 +652,7 @@ local DO = {
     release = function() ReleaseToggle() end,
     reset = function()
         ResetToggle()
-        if box and box:IsShown() and not db.detached then PlaceAttached() end
+        if box and box:IsShown() then PlaceAttached() end
     end,
     settings = function() if ns.ToggleSettings then ns.ToggleSettings() end end,
     buttonsTab = OpenTab("buttons"),
@@ -786,15 +694,6 @@ local DO = {
 
 ns.ButtonBox = {
     Settings = function() return db end,
-    DayMapOn = function()
-        if not db then return false end
-        if ns.BerryMode() then return db.dayMapBerry == true end
-        return db.dayMap ~= false
-    end,
-    SetDayMapOn = function(v)
-        if not db then return end
-        if ns.BerryMode() then db.dayMapBerry = v and true or false else db.dayMap = v and true or false end
-    end,
     Do = function(action) local f = DO[action]; if f then f() end end,
     ClickKey = ClickKey,
     Apply = function() Apply() end,
@@ -809,7 +708,6 @@ ns.ButtonBox = {
     Count = function() return box and box.count or 0 end,
     IsOpen = function() return box and box:IsShown() or false end,
     Open = function()
-        if not db.enabled then return end
         boxOpen = true
         Apply()
     end,
@@ -819,12 +717,10 @@ ns.ButtonBox = {
         SetBee(false)
     end,
     Toggle = function()
-        if not db.enabled then return end
         boxOpen = not boxOpen
         Apply()
     end,
     ResetPosition = function()
-        db.point = { "CENTER", "CENTER", 0, 0 }
         db.free, db.togglePoint = false, nil
         if box then PlaceToggle(); Apply() end
     end,
@@ -838,7 +734,7 @@ ns.ButtonBox = {
     -- every button that could be in the box: { key, collected }, A-Z
     Found = function()
         local out = {}
-        for key in pairs(known) do out[#out + 1] = { key = key, collected = not db.skip[key] and db.enabled } end
+        for key in pairs(known) do out[#out + 1] = { key = key, collected = not db.skip[key] } end
         table.sort(out, function(a, b) return a.key:lower() < b.key:lower() end)
         return out
     end,
@@ -870,8 +766,7 @@ ns.ButtonBox = {
         end)
     end,
     Debug = function(print)
-        print(("button box: enabled=%s, %s, %d in the box, %d known, sort=%s, %s x %s"):format(
-            tostring(db and db.enabled), (db and db.detached) and "detached" or "attached to the minimap",
+        print(("button box: %d in the box, %d known, sort=%s, %s x %s"):format(
             box and box.count or 0, (function() local n = 0 for _ in pairs(known) do n = n + 1 end return n end)(),
             tostring(db and db.sort), tostring(db and db.fill), tostring(db and db.count)))
     end,
@@ -887,8 +782,10 @@ f:SetScript("OnEvent", function(_, event)
     if event == "PLAYER_LOGIN" then
         local root = ns.InitDB().buttonBox
         DeepFill(root, ns.BOX_DEFAULTS)
+        -- settings that are gone (3.28.0): gathering is always on, no detached box, no day/night map
+        root.enabled, root.dayMap, root.dayMapBerry, root.detached, root.locked, root.point = nil, nil, nil, nil, nil, nil
+        root.includeOwn, root.toggleAngle, root.size = nil, nil, nil
         db = root
-        ns.ButtonBox.HookDayNight()
         local ok, err = pcall(Build)
         if not ok then ns.Print("|cffff5555button box error:|r " .. tostring(err)) return end
         Apply()
@@ -905,72 +802,3 @@ f:SetScript("OnEvent", function(_, event)
         Rescan()
     end
 end)
-
-----------------------------------------------------------------------
--- The minimap's day/night button (it does nothing of its own): a left-click opens the world map.
--- Not in a fight - the map opened from an addon mid-fight makes the game block its quest markers -
--- so then it opens once the fight is over.
-----------------------------------------------------------------------
-do
-    local hooked, mapAfterFight = false, false
-    local function OpenMap()
-        if ns.Touch then ns.Touch("button box: opened the world map (day/night button)") end
-        if _G.ToggleWorldMap then pcall(ToggleWorldMap)
-        elseif _G.WorldMapFrame and ShowUIPanel then pcall(ShowUIPanel, WorldMapFrame) end
-    end
-    -- the day/night button: the game's GameTimeFrame (or its place on the minimap cluster)
-    local function Button()
-        local b = _G.GameTimeFrame
-        if type(b) ~= "table" and type(_G.MinimapCluster) == "table" then b = _G.MinimapCluster.GameTimeFrame end
-        if type(b) == "table" and b.HookScript then return b end
-    end
-    local lastClick = 0
-    local function Clicked(button)
-        if button ~= "LeftButton" or not ns.ButtonBox.DayMapOn() then return end
-        local now = GetTime()
-        if now - lastClick < 0.3 then return end          -- one click can come as OnClick and OnMouseUp
-        lastClick = now
-        if InCombatLockdown and InCombatLockdown() then
-            mapAfterFight = true
-            ns.Print("the map opens when the fight is over.")
-            return
-        end
-        OpenMap()
-    end
-    function ns.ButtonBox.HookDayNight()
-        local b = Button()
-        if hooked or not b then return end
-        hooked = true
-        if b.EnableMouse then b:EnableMouse(true) end
-        -- a button reports clicks as OnClick (once it listens for them), any frame as OnMouseUp
-        if b.RegisterForClicks then pcall(b.RegisterForClicks, b, "LeftButtonUp") end
-        if b.HasScript and b:HasScript("OnClick") then b:HookScript("OnClick", function(_, button) Clicked(button) end) end
-        b:HookScript("OnMouseUp", function(_, button) Clicked(button) end)
-    end
-    -- for /skt debug daynight: what the hook found, and what frame is under the mouse right now
-    function ns.ButtonBox.DayNightDebug(out)
-        local b = Button()
-        out(("day/night button: %s, hooked %s, shown %s, mouse %s, map opening %s"):format(
-            b and (b:GetName() or "(no name)") or "not found", tostring(hooked),
-            tostring(b and b:IsShown()), tostring(b and b.IsMouseEnabled and b:IsMouseEnabled()),
-            ns.ButtonBox.DayMapOn() and "on" or "off"))
-        local foci = (_G.GetMouseFoci and GetMouseFoci()) or (_G.GetMouseFocus and { GetMouseFocus() }) or {}
-        for i, fr in ipairs(foci) do
-            local name = fr.GetName and fr:GetName()
-            local parent = fr.GetParent and fr:GetParent()
-            out(("under the mouse %d: %s (parent %s)"):format(i, tostring(name or fr:GetObjectType()),
-                tostring(parent and (parent:GetName() or parent:GetObjectType()) or "none")))
-        end
-        if #foci == 0 then out("under the mouse: nothing (hover the sun / moon, then type the command)") end
-    end
-    -- made later than login on some clients: tried again as the game loads its parts
-    local f3 = CreateFrame("Frame")
-    f3:RegisterEvent("ADDON_LOADED"); f3:RegisterEvent("PLAYER_ENTERING_WORLD")
-    f3:SetScript("OnEvent", function() if not hooked then ns.ButtonBox.HookDayNight() end end)
-    local f2 = CreateFrame("Frame")
-    f2:RegisterEvent("PLAYER_REGEN_ENABLED")
-    f2:SetScript("OnEvent", function()
-        if mapAfterFight then mapAfterFight = false; OpenMap() end
-    end)
-end
-
