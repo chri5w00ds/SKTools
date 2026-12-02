@@ -10,7 +10,8 @@
     Omen of Clarity...), lit while you are missing them, or, for a buff that
     can go on others, while your group's tank is: then the icon carries a
     small tank shield. Rebirth can take a side slot too: lit while someone
-    in the group lies dead and you carry its seed.
+    in the group lies dead and you carry its seed. So can Feed Pet (Hunters):
+    lit while your pet is out, alive and less than happy.
 
   Missing class buffs
     The class buffs your group members could give you that you do not have
@@ -58,6 +59,7 @@ local CLASS_BUFFS = {
 }
 
 local REBIRTH = "Rebirth"
+local FEED_PET = "Feed Pet"     -- (a Hunter's side slot: lit while the pet is less than happy)
 local NONE = "none"
 local SIDE = { "s1", "s2", "s3", "s4" }       -- s1, s2 left of the class buff; s3, s4 right of it
 
@@ -299,6 +301,19 @@ local function RebirthState()
     return true, tostring(who) .. " is dead"
 end
 
+-- Feed Pet: your pet out and alive, and less than happy (content or unhappy). The mood is read the
+-- pet frame's way (the game's happiness call, its own pet frame's icon, a mood buff on the pet).
+local function FeedPetState()
+    if not Known(SpellName(6991, FEED_PET)) then return false, "Feed Pet not learned" end
+    local function q(fn, ...) if not fn then return nil end local ok, r = pcall(fn, ...) return ok and Plain(r) or nil end
+    if not q(UnitExists, "pet") then return false, "no pet out" end
+    if q(_G.UnitIsDead, "pet") == true then return false, "your pet is dead" end
+    local mood = ns.Cooldowns and ns.Cooldowns.PetMood and ns.Cooldowns.PetMood()
+    if mood == nil then return false, "pet's mood unknown" end
+    if mood >= 3 then return false, "your pet is happy" end
+    return true, mood == 1 and "your pet is unhappy" or "your pet is content"
+end
+
 ----------------------------------------------------------------------
 -- What each pane should show
 ----------------------------------------------------------------------
@@ -339,6 +354,16 @@ local function SideNeeded(value)
     if value == REBIRTH then
         local ok, why = RebirthState()
         if ok then return { key = REBIRTH, name = REBIRTH, icon = SpellIcon(REBIRTH), why = why } end
+        return false
+    end
+    if value == FEED_PET then
+        local ok, why = FeedPetState()
+        local name = SpellName(6991, FEED_PET)
+        if ok then
+            local icon = SpellIcon(name)
+            if icon == "Interface\\Icons\\INV_Misc_QuestionMark" then icon = "Interface\\Icons\\Ability_Hunter_BeastTraining" end
+            return { key = FEED_PET, name = name, icon = icon, why = why }
+        end
         return false
     end
     if not Known(value) then return false end
@@ -758,7 +783,7 @@ local function OnCast(spellID, targetName)
     end
     for _, slot in ipairs(SIDE) do
         local v = db and SlotValue(slot)
-        if v and v ~= NONE and v ~= REBIRTH and v == name then
+        if v and v ~= NONE and v ~= REBIRTH and v ~= FEED_PET and v == name then
             Mark(CastTarget(targetName), v)
             changed = true
         end
@@ -848,7 +873,7 @@ ns.Buffs = {
         return SpellIcon(value)
     end,
     Choices = Choices,
-    REBIRTH = REBIRTH, NONE = NONE, SIDE = SIDE,
+    REBIRTH = REBIRTH, FEED_PET = FEED_PET, NONE = NONE, SIDE = SIDE,
     ResetPositions = function()
         if not db then return end
         for _, k in ipairs({ "personal", "missing" }) do

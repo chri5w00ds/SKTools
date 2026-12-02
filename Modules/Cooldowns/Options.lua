@@ -213,8 +213,40 @@ local function BuildResources(panel)
         .. "Berry Mode keeps its own on / off for this (off until you turn it on)."
 end
 
+-- the pet frame page
+local function BuildPet(panel)
+    local L, RX, CW = 24, 400, 330
+    local function P() local d = DB(); d.pet = d.pet or {}; return d.pet end
+    local on = panel:Add(W.Check(panel, "",
+        function() local berry = ns.BerryMode and ns.BerryMode(); return berry and P().showBerry == true or (not berry and P().show ~= false) end,
+        function(v) if ns.BerryMode and ns.BerryMode() then P().showBerry = v and true or false else P().show = v and true or false end; Refresh() end, 22), L, -5)
+    on.tooltip = "Your pet in the resource bars' style: its name, health (its level at the left end, its mood at the "
+        .. "right), its power and a thin experience bar while it can still level; its debuffs above and its skills "
+        .. "with their cooldowns below. Hover any of it for the game's tooltip; nothing on it is clicked. "
+        .. "Berry Mode keeps its own on / off for this (off until you turn it on)."
+    W.Header(panel, "Pet frame", L + 24, -8, CW - 24)
+    W.Note(panel, "Free-standing: move it with the other panes (the bee button, or \"Unlock the panes\" on the "
+        .. "first page). It follows the resource display's colours and shading.", L, -32, 700)
+    local hb = panel:Add(W.Check(panel, "Hide the game's pet frame meanwhile",
+        function() return P().hideBlizzard ~= false end,
+        function(v) P().hideBlizzard = v and true or false; Refresh() end, CW), L, -72)
+    hb.tooltip = "Made see-through and not taking the mouse while ours shows (the mouse is changed out of fights only)."
+    W.Header(panel, "Size", L, -110, 700)
+    local function S(label, key, lo, hi, def, x, y)
+        panel:Add(W.Slider(panel, label, lo, hi, 1,
+            function() return P()[key] or def end,
+            function(v) P()[key] = v; Refresh() end, W.px, CW), x, y)
+    end
+    S("Width", "width", 80, 400, 160, L, -136)
+    S("Health height", "health", 6, 40, 16, RX, -136)
+    S("Power height", "power", 2, 30, 8, L, -190)
+    S("Experience bar height", "xp", 1, 10, 3, RX, -190)
+    S("Skill icon size", "icon", 12, 48, 22, L, -244)
+    S("Debuff icon size", "debuff", 12, 48, 20, RX, -244)
+end
+
 local function Build(panel)
-    -- two pages: our cooldown panes, and our resource display (the block's bars)
+    -- three pages: our cooldown panes, our resource display (the block's bars), the pet frame
     local pages, buttons = {}, {}
     local function Page(key, title, build, x)
         local pg = CreateFrame("Frame", nil, panel)
@@ -225,7 +257,7 @@ local function Build(panel)
         if not ok then ns.Print("|cffff5555error building " .. title .. ":|r " .. tostring(err)) end
         pg:Hide()
         pages[key] = pg
-        local b = W.Button(panel, title, 170, function() panel.ShowPage(key) end)
+        local b = W.Button(panel, title, 150, function() panel.ShowPage(key) end)
         b:SetPoint("TOPLEFT", panel, "TOPLEFT", x, -6)
         buttons[key] = b
     end
@@ -239,7 +271,8 @@ local function Build(panel)
         panel.page = key
     end
     Page("panes", "Cooldown panes", BuildPanes, 24)
-    Page("prd", "Resource display", BuildResources, 200)
+    Page("prd", "Resource display", BuildResources, 180)
+    Page("pet", "Pet frame", BuildPet, 336)
     local open = W.Button(panel, "Open Blizzard's Cooldown Manager", 240, OpenBlizzardSettings)
     open:SetPoint("TOPRIGHT", panel, "TOPRIGHT", -24, -6)
     open.tooltip = "Choose what is tracked (Essential, Utility, Tracked Buffs, Tracked Bars). Our panes show it; "

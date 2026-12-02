@@ -85,6 +85,9 @@ ns.CDM_DEFAULTS = {
     -- on-use weapons and armour: a row of its own fixed on top of the items row (no place of its own)
     gear    = { size = 32, cap = 6 },
     bars    = { x = -240, y = -96,  width = 168, height = 16 },
+    -- the pet frame: free-standing, placed by the top of its bars (debuffs above, skills below)
+    pet     = { x = -280, y = -136, width = 160, health = 16, power = 8, xp = 3, icon = 22, debuff = 20,
+                show = true, showBerry = false, hideBlizzard = true },
     -- our resource display (the block's bars): the settings the Blizzard one had
     res     = { alpha = 1, gradient = 0, cylinder = 0, druidEnergy = false, colors = {} },
 }
@@ -1192,9 +1195,10 @@ local function MakeBar(parent, withText)
     b.shade:SetTexture(GRADIENT_TEXTURE); b.shade:SetAllPoints(fill); b.shade:Hide()
     b.cyl = b:CreateTexture(nil, "ARTWORK", nil, 7)
     b.cyl:SetTexture(CYLINDER_TEXTURE); b.cyl:SetAllPoints(fill); b.cyl:Hide()
-    b.left = b:CreateFontString(nil, "OVERLAY")
+    -- (fonts at once: the game refuses text on a font string without one; BarFonts sizes them later)
+    b.left = b:CreateFontString(nil, "OVERLAY"); b.left:SetFont(FONT_THIN, 10, "")
     b.left:SetPoint("LEFT", 3, 0); b.left:SetJustifyH("LEFT")
-    b.right = b:CreateFontString(nil, "OVERLAY")
+    b.right = b:CreateFontString(nil, "OVERLAY"); b.right:SetFont(FONT_THIN, 10, "")
     b.right:SetPoint("RIGHT", -3, 0); b.right:SetJustifyH("RIGHT")
     return b
 end
@@ -1830,6 +1834,491 @@ local function DrawBars()
     state.panes.bars = #list .. " bars"
 end
 
+----------------------------------------------------------------------
+-- The pet frame: the resource bars' look for your pet. Its name above; health (its level at the left
+-- end, its mood at the right: a face whose mouth smiles, is straight or frowns, pulsing when unhappy),
+-- its power, and a thin experience bar while it can still level. Its debuffs in a row above, its
+-- skills (from the pet bar) with their cooldowns below; hovering any of them shows the game's tooltip.
+-- Nothing on it is clicked: the pet bar stays as it is. The game's pet frame steps aside meanwhile
+-- (made see-through; its mouse turned off out of fights only).
+----------------------------------------------------------------------
+
+local MOOD = {
+    [1] = { tex = "PetMoodUnhappy", color = { 1, 0.29, 0.24 }, text = "Unhappy", pulse = true },
+    [2] = { tex = "PetMoodContent", color = { 0.95, 0.82, 0.23 }, text = "Content" },
+    [3] = { tex = "PetMoodHappy",   color = { 0.37, 0.83, 0.37 }, text = "Happy" },
+}
+local DEBUFF_COLORS = {
+    Magic = { 0.2, 0.6, 1 }, Curse = { 0.6, 0, 1 }, Disease = { 0.6, 0.4, 0 }, Poison = { 0, 0.6, 0 },
+    none = { 0.8, 0, 0 },
+}
+local NUM_PET_SLOTS = _G.NUM_PET_ACTION_SLOTS or 10
+
+local function PetOn()
+    if not On() then return false end
+    local s = db.pet
+    if type(s) ~= "table" then return false end
+    if ns.BerryMode and ns.BerryMode() then return s.showBerry == true end
+    return s.show ~= false
+end
+
+-- the game's pet frame: see-through (and not taking the mouse) while ours shows; back after
+local blizzPetHidden = false
+local function BlizzardPet(hide)
+    local f = _G.PetFrame
+    if not f then return end
+    if hide then
+        if (f:GetAlpha() or 1) ~= 0 then pcall(f.SetAlpha, f, 0) end
+        if not InCombat() and f.IsMouseEnabled and f:IsMouseEnabled() then pcall(f.EnableMouse, f, false) end
+        blizzPetHidden = true
+    elseif blizzPetHidden then
+        if InCombat() then return end
+        pcall(f.SetAlpha, f, 1); pcall(f.EnableMouse, f, true)
+        blizzPetHidden = false
+    end
+end
+
+-- the pet's mood (1 unhappy, 2 content, 3 happy), its damage share, and where it was read: the game's
+-- happiness call; else the game's own pet frame's happiness icon (which part of its picture it shows);
+-- else a buff on the pet named for its mood
+local moodSeen, xpSeen = {}, {}
+local function PetMood()
+    local m, dmg = Ask(_G.GetPetHappiness)
+    m, dmg = Plain(m), Plain(dmg)
+    moodSeen.call = _G.GetPetHappiness and tostring(m) or "no such call"
+    if type(m) == "number" and MOOD[m] then return m, dmg, "GetPetHappiness" end
+    local function Obj(v) return type(v) == "table" and v or nil end
+    local pf = Obj(_G.PetFrame)
+    local icon = Obj(_G.PetFrameHappiness) or (pf and (Obj(rawget(pf, "Happiness")) or Obj(rawget(pf, "happiness"))))
+    local tex
+    if icon then
+        tex = Obj(_G.PetFrameHappinessTexture) or Obj(rawget(icon, "texture")) or Obj(rawget(icon, "Texture"))
+        if not tex and icon.GetObjectType and icon:GetObjectType() == "Texture" then tex = icon end
+    end
+    moodSeen.icon = icon and "found" or "none"
+    if tex and tex.GetTexCoord and (not icon.IsShown or icon:IsShown()) then
+        local l = Plain((tex:GetTexCoord()))
+        if type(l) == "number" then
+            moodSeen.icon = ("left %.3f"):format(l)
+            -- the picture holds the three faces side by side: happy, content, unhappy
+            if l < 0.1 then return 3, nil, "pet frame icon" elseif l < 0.3 then return 2, nil, "pet frame icon" elseif l < 0.5 then return 1, nil, "pet frame icon" end
+        end
+    end
+    local WORDS = { { "unhappy", 1 }, { "content", 2 }, { "happy", 3 } }
+    for i = 1, 40 do
+        local name
+        if C_UnitAuras and C_UnitAuras.GetBuffDataByIndex then
+            local a = Ask(C_UnitAuras.GetBuffDataByIndex, "pet", i)
+            if type(a) ~= "table" then break end
+            name = Plain(a.name)
+        elseif _G.UnitBuff then
+            name = Plain((Ask(UnitBuff, "pet", i)))
+            if not name then break end
+        else
+            break
+        end
+        if type(name) == "string" then
+            local low = name:lower()
+            for _, w in ipairs(WORDS) do
+                if low:find(w[1], 1, true) then moodSeen.buff = name; return w[2], nil, "buff: " .. name end
+            end
+        end
+    end
+    moodSeen.buff = "none"
+    return nil, nil, nil
+end
+
+-- Dead or just not called? When a pet dies the game mostly just takes it away, as when it is dismissed;
+-- so what we saw of it last decides: dead (or at no health) when it went -> dead, shown as such until a
+-- living pet is back; alive when it went -> dismissed or stabled, nothing shown. Kept per character
+-- (SKToolsCharDB.petDead), so a reload or logout keeps it.
+local lastPet
+local function CharDB() return type(_G.SKToolsCharDB) == "table" and _G.SKToolsCharDB or nil end
+local function DeadPet()
+    local c = CharDB()
+    return c and type(c.petDead) == "table" and c.petDead or nil
+end
+local function SetDeadPet(v)
+    local c = CharDB()
+    if c then c.petDead = v end
+end
+
+-- what there is to show of the pet, or a sample while the panes are unlocked
+local function PetData()
+    if not Plain(Ask(UnitExists, "pet")) then
+        if lastPet then
+            if lastPet.dead then SetDeadPet({ name = lastPet.name, level = lastPet.level }) else SetDeadPet(nil) end
+            lastPet = nil
+        end
+        local dp = DeadPet()
+        if dp then
+            return { dead = true, name = dp.name, level = dp.level, hp = 0, hpMax = 1, pw = 0, pwMax = 1, ptype = FOCUS,
+                skills = {}, debuffs = {} }
+        end
+        if not db.unlocked then return nil end
+        return { sample = true, name = "Pet", level = 27, hp = 1104, hpMax = 1490, pw = 55, pwMax = 100, ptype = FOCUS,
+            mood = 3, xp = 6120, xpMax = 9800, skills = {}, debuffs = {} }
+    end
+    local d = { name = Ask(UnitName, "pet"), level = Ask(UnitLevel, "pet") }
+    d.hp, d.hpMax = Ask(UnitHealth, "pet"), Ask(UnitHealthMax, "pet")
+    -- dead while still there (its corpse), or at no health
+    d.dead = Plain(Ask(UnitIsDead, "pet")) == true or Plain(d.hp) == 0
+    lastPet = { name = Plain(d.name), level = Plain(d.level), dead = d.dead }
+    if d.dead then
+        SetDeadPet({ name = lastPet.name, level = lastPet.level })
+        return { dead = true, name = d.name, level = d.level, hp = 0, hpMax = 1, pw = 0, pwMax = 1, ptype = FOCUS,
+            skills = {}, debuffs = {} }
+    end
+    SetDeadPet(nil)
+    d.ptype = Plain(Ask(UnitPowerType, "pet")) or FOCUS
+    d.pw, d.pwMax = Ask(UnitPower, "pet", d.ptype), Ask(UnitPowerMax, "pet", d.ptype)
+    d.mood, d.dmg, d.moodFrom = PetMood()
+    -- its experience: the game's call; else the game's own pet experience bar (on the pet's page of the
+    -- character window), read as it stands. Shown whenever there is any (also when level with you)
+    local xp, xpMax = Ask(_G.GetPetExperience)
+    xp, xpMax = Plain(xp), Plain(xpMax)
+    xpSeen.call = _G.GetPetExperience and (tostring(xp) .. " / " .. tostring(xpMax)) or "no such call"
+    d.xpFrom = "GetPetExperience"
+    if not (type(xpMax) == "number" and xpMax > 0) then
+        local bar = _G.PetPaperDollFrameExpBar
+        xpSeen.bar = type(bar) == "table" and "found" or "none"
+        if type(bar) == "table" and bar.GetMinMaxValues then
+            local okM, _, mx = pcall(bar.GetMinMaxValues, bar)
+            local okV, v = pcall(bar.GetValue, bar)
+            mx, v = okM and Plain(mx), okV and Plain(v)
+            if type(mx) == "number" and mx > 0 then xp, xpMax, d.xpFrom = v or 0, mx, "the game's pet experience bar" end
+            xpSeen.bar = tostring(v) .. " / " .. tostring(mx)
+        end
+    end
+    if type(xpMax) == "number" and xpMax > 0 then d.xp, d.xpMax = math.min(xp or 0, xpMax), xpMax else d.xpFrom = nil end
+    d.loyalty = Plain(Ask(_G.GetPetLoyalty))
+    -- skills: the spells on the pet bar (not Attack, Follow, Stay and the stances)
+    d.skills = {}
+    if _G.GetPetActionInfo then
+        for i = 1, NUM_PET_SLOTS do
+            local ok, name, tex, isToken, _, autoAllowed, autoOn, spellID = pcall(GetPetActionInfo, i)
+            if ok and Plain(name) and not Plain(isToken) then
+                d.skills[#d.skills + 1] = { slot = i, name = name, tex = tex, spellID = Plain(spellID),
+                    auto = Plain(autoAllowed) and Plain(autoOn) and true or false }
+            end
+        end
+    end
+    -- debuffs
+    d.debuffs = {}
+    for i = 1, 16 do
+        local name, icon, count, dtype, dur, expires, instance
+        if C_UnitAuras and C_UnitAuras.GetDebuffDataByIndex then
+            local a = Ask(C_UnitAuras.GetDebuffDataByIndex, "pet", i)
+            if type(a) ~= "table" then break end
+            name, icon, count, dtype, dur, expires, instance = a.name, a.icon, a.applications, a.dispelName, a.duration, a.expirationTime, a.auraInstanceID
+        elseif _G.UnitDebuff then
+            local ok
+            ok, name, icon, count, dtype, dur, expires = pcall(UnitDebuff, "pet", i)
+            if not (ok and name) then break end
+        else
+            break
+        end
+        d.debuffs[#d.debuffs + 1] = { index = i, icon = icon, count = Plain(count), type = Plain(dtype),
+            duration = Plain(dur), expires = Plain(expires), instance = Plain(instance) }
+    end
+    return d
+end
+
+local function PetTooltip(self)
+    if not _G.GameTooltip then return end
+    local d = self.data
+    if not d then return end
+    GameTooltip:SetOwner(self, "ANCHOR_TOP")
+    GameTooltip:SetText(Plain(d.name) or "Pet", 1, 1, 1)
+    local m = d.mood and MOOD[d.mood]
+    if m then
+        GameTooltip:AddLine(m.text .. (d.dmg and (": " .. d.dmg .. "% damage") or ""), m.color[1], m.color[2], m.color[3])
+    end
+    if type(d.loyalty) == "string" and d.loyalty ~= "" then GameTooltip:AddLine(d.loyalty, 0.85, 0.85, 0.85) end
+    if d.xpMax then
+        GameTooltip:AddLine(("Experience: %d / %d (%d%%)"):format(d.xp, d.xpMax, math.floor(d.xp / d.xpMax * 100 + 0.5)), 0.77, 0.55, 0.94)
+    end
+    GameTooltip:Show()
+end
+local function HideTip() if _G.GameTooltip then GameTooltip:Hide() end end
+
+local function PetSkillIcon(p, i)
+    p.skills = p.skills or {}
+    local f = p.skills[i]
+    if f then return f end
+    f = MakeIcon(p)
+    f.auto = f.top:CreateTexture(nil, "OVERLAY", nil, 2)
+    f.auto:SetTexture(ns.MEDIA .. "PetAutocast")
+    f.auto:SetVertexColor(1, 0.82, 0, 1)
+    f.auto:SetPoint("CENTER")
+    f:SetScript("OnEnter", function(self)
+        if not (_G.GameTooltip and self.slot) then return end
+        GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
+        if not pcall(GameTooltip.SetPetAction, GameTooltip, self.slot) then
+            if not (self.spellID and pcall(GameTooltip.SetSpellByID, GameTooltip, self.spellID)) then GameTooltip:SetText(tostring(Plain(self.name) or "")) end
+        end
+        GameTooltip:Show()
+    end)
+    p.skills[i] = f
+    return f
+end
+
+local function PetDebuffIcon(p, i)
+    p.debuffs = p.debuffs or {}
+    local f = p.debuffs[i]
+    if f then return f end
+    f = CreateFrame("Frame", nil, p)
+    f.border = f:CreateTexture(nil, "BACKGROUND"); f.border:SetAllPoints(); f.border:SetColorTexture(1, 1, 1, 1)
+    f.tex = f:CreateTexture(nil, "ARTWORK"); f.tex:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+    f.time = f:CreateFontString(nil, "OVERLAY"); f.time:SetFont(FONT_THIN, 9, "OUTLINE")
+    f.time:SetPoint("TOP", f, "BOTTOM", 0, -1)
+    f.count = f:CreateFontString(nil, "OVERLAY"); f.count:SetFont(FONT, 9, "OUTLINE")
+    f.count:SetPoint("BOTTOMRIGHT", -1, 1)
+    f:EnableMouse(true)
+    f:SetScript("OnEnter", function(self)
+        if not _G.GameTooltip then return end
+        GameTooltip:SetOwner(self, "ANCHOR_TOP")
+        local ok = false
+        if self.instance and GameTooltip.SetUnitDebuffByAuraInstanceID then
+            ok = pcall(GameTooltip.SetUnitDebuffByAuraInstanceID, GameTooltip, "pet", self.instance)
+        end
+        if not ok and self.index then pcall(GameTooltip.SetUnitDebuff, GameTooltip, "pet", self.index) end
+        GameTooltip:Show()
+    end)
+    f:SetScript("OnLeave", HideTip)
+    p.debuffs[i] = f
+    return f
+end
+
+-- The pet's right-click menu (Dismiss, Rename, Abandon...) on the mood face, as on the game's pet frame
+-- portrait. It has to be the game's secure unit button, or the menu's actions are blocked. A secure
+-- button can't be moved in a fight, and one inside our frame would stop it updating in fights; so it
+-- is a frame of its own over the face, lined up out of fights, shown with your pet by the game itself
+-- (RegisterUnitWatch). Left click does nothing; the pet's tooltip shows on hover.
+local menuBtn, menuWanted, menuAt
+local function PetMenuButton()
+    if menuBtn ~= nil then return menuBtn or nil end
+    local ok, b = pcall(CreateFrame, "Button", "SKToolsPetMenuButton", UIParent, "SecureUnitButtonTemplate")
+    if not (ok and b) then menuBtn = false; return nil end
+    b:SetAttribute("unit", "pet")
+    b:SetAttribute("*type2", "togglemenu")
+    b:SetAttribute("type2", "togglemenu")
+    b:RegisterForClicks("RightButtonUp")
+    b:SetFrameStrata("MEDIUM")
+    b:HookScript("OnEnter", function(self) if panes.pet and panes.pet:IsShown() then PetTooltip(panes.pet) end end)
+    b:HookScript("OnLeave", function() if _G.GameTooltip then GameTooltip:Hide() end end)
+    b:Hide()
+    menuBtn = b
+    return b
+end
+-- out of fights: over the face (in UIParent's units), watched by the game while wanted; else put away
+local function PlaceMenuButton(p)
+    local want = p and p:IsShown() and p.disc and true or false
+    if InCombat() then return end
+    local b = want and PetMenuButton() or (menuBtn or nil)
+    if not b then return end
+    if want then
+        local l, bt, w, h = p.disc:GetLeft(), p.disc:GetBottom(), p.disc:GetWidth(), p.disc:GetHeight()
+        local ue, de = UIParent:GetEffectiveScale() or 1, p.disc:GetEffectiveScale() or 1
+        if not (l and bt and w and h) then return end
+        local k = de / ue
+        local key = ("%.2f|%.2f|%.2f|%.2f|%d"):format(l * k, bt * k, w * k, h * k, p:GetFrameLevel() or 0)
+        if menuAt ~= key then
+            menuAt = key
+            b:ClearAllPoints()
+            b:SetPoint("BOTTOMLEFT", UIParent, "BOTTOMLEFT", l * k, bt * k)
+            b:SetSize(w * k, h * k)
+            b:SetFrameLevel((p:GetFrameLevel() or 0) + 40)       -- under the mover (+50) while unlocked
+        end
+        if not menuWanted then
+            menuWanted = true
+            if _G.RegisterUnitWatch then pcall(RegisterUnitWatch, b) else b:Show() end
+        end
+    elseif menuWanted then
+        menuWanted = false
+        if _G.UnregisterUnitWatch then pcall(UnregisterUnitWatch, b) end
+        b:Hide()
+    end
+end
+
+local function TimeLeft(v)
+    if v >= 60 then return math.floor(v / 60 + 0.5) .. "m" end
+    return math.floor(v + 0.5) .. "s"
+end
+
+local function DrawPet()
+    local p = panes.pet or MakePane("pet", "Pet frame")
+    local s = Settings("pet")
+    local on = PetOn()
+    local d = on and PetData() or nil
+    BlizzardPet(on and s.hideBlizzard ~= false)
+    if not d or d.sample then PlaceMenuButton(nil) end
+    if not d then Forget(p); p:Hide(); state.panes.pet = on and "no pet" or "off"; return end
+    if not p.health then
+        p.health = MakeBar(p); p.power = MakeBar(p); p.xp = MakeBar(p)
+        SetColor(p.xp, { 0.62, 0.40, 0.85 })
+        p.top = CreateFrame("Frame", nil, p)
+        p.top:SetAllPoints(); p.top:SetFrameLevel(p:GetFrameLevel() + 45)   -- over the ring's layer
+        -- (each given a font at once: the game refuses text on a font string without one)
+        p.name = p:CreateFontString(nil, "OVERLAY"); p.name:SetFont(FONT, 12, "OUTLINE")
+        p.name:SetJustifyH("LEFT")
+        p.lvl = p.top:CreateFontString(nil, "OVERLAY"); p.lvl:SetFont(FONT, 12, "OUTLINE")
+        p.hpText = p.top:CreateFontString(nil, "OVERLAY"); p.hpText:SetFont(FONT_THIN, 10, "")
+        p.pwText = p.top:CreateFontString(nil, "OVERLAY"); p.pwText:SetFont(FONT_THIN, 8, "")
+        p.disc = p.top:CreateTexture(nil, "ARTWORK")
+        p.disc:SetTexture(ns.MEDIA .. "Circle"); p.disc:SetVertexColor(0.07, 0.07, 0.07, 0.85)
+        p.mood = p.top:CreateTexture(nil, "OVERLAY")
+        p.mood:SetPoint("CENTER", p.disc, "CENTER")
+        -- "DEAD" across the whole frame, over everything on it
+        p.deadF = CreateFrame("Frame", nil, p)
+        p.deadF:SetAllPoints(); p.deadF:SetFrameLevel(p:GetFrameLevel() + 48)
+        p.deadTex = p.deadF:CreateTexture(nil, "OVERLAY")
+        p.deadTex:SetTexture(ns.MEDIA .. "PetDead")
+        p.deadF:Hide()
+        -- the unhappy face pulses
+        p.top:SetScript("OnUpdate", function()
+            if p.moodPulse then
+                p.mood:SetAlpha(0.55 + 0.45 * (0.5 + 0.5 * math.sin(GetTime() * 2 * math.pi / 1.2)))
+            elseif p.mood:GetAlpha() ~= 1 then p.mood:SetAlpha(1) end
+        end)
+        p:EnableMouse(true)
+        p:SetScript("OnEnter", PetTooltip); p:SetScript("OnLeave", HideTip)
+    end
+    p.data = d
+    SetColor(p.health, ResColor("health"))
+    SetColor(p.power, ResColor(POWER_KEY[d.ptype] or "other"))
+    for _, b in ipairs({ p.health, p.power, p.xp }) do ResStyle(b); b.left:SetText(""); b.right:SetText("") end
+    local hasXP = d.xpMax ~= nil
+    local nd, nk = #d.debuffs, #d.skills
+    local geo = NeedsLayout(p, s, s.width, s.health, s.power, s.xp, s.icon, s.debuff, hasXP and 1 or 0, nd, nk)
+    if geo then p.lines:Done(); p.rings:Done() end
+    -- sizes as set, in whole screen pixels (not whole grid boxes like the cooldown panes: a slider step
+    -- then did nothing for several steps and jumped a box at once); only its place snaps to the grid
+    local px = Px(p)
+    local function Pix(v, def) return math.max(px, math.floor((tonumber(v) or def) / px + 0.5) * px) end
+    local w = Pix(s.width, 160)
+    local hh, ph, xh = Pix(s.health, 16), Pix(s.power, 8), Pix(s.xp, 3)
+    local ds, ks = Pix(s.debuff, 20), Pix(s.icon, 22)
+    local fs = math.max(9, math.floor(hh * 0.68 + 0.5))
+    local y = 0
+    -- debuffs above
+    local rowD = nd > 0 and (ds + 12) or 0
+    -- the name line
+    local nameH = fs + 4
+    local barsTop = rowD + nameH
+    local now = GetTime()
+    for i, e in ipairs(d.debuffs) do
+        local f = PetDebuffIcon(p, i)
+        f.index, f.instance = e.index, e.instance
+        if geo then
+            f:ClearAllPoints(); f:SetSize(ds, ds)
+            f:SetPoint("TOPLEFT", p, "TOP", -w / 2 + (i - 1) * (ds + 4), 0)
+            f.tex:ClearAllPoints(); f.tex:SetPoint("TOPLEFT", px, -px); f.tex:SetPoint("BOTTOMRIGHT", -px, px)
+            f.time:SetFont(FONT_THIN, math.max(8, math.floor(ds * 0.45)), "OUTLINE")
+            f.count:SetFont(FONT, math.max(8, math.floor(ds * 0.42)), "OUTLINE")
+        end
+        pcall(f.tex.SetTexture, f.tex, e.icon)
+        local c = DEBUFF_COLORS[e.type or "none"] or DEBUFF_COLORS.none
+        f.border:SetColorTexture(c[1], c[2], c[3], 1)
+        local left = type(e.expires) == "number" and e.expires > 0 and (e.expires - now) or nil
+        f.time:SetText(left and left > 0 and TimeLeft(left) or "")
+        f.count:SetText(type(e.count) == "number" and e.count > 1 and tostring(e.count) or "")
+        f:Show()
+    end
+    for i = nd + 1, #(p.debuffs or {}) do p.debuffs[i]:Hide() end
+    -- the bars
+    y = barsTop
+    local function Strip(b, h, n)
+        if geo then
+            if n > 1 then Seam(p, -w / 2, y - px / 2, w, px) end
+            b:ClearAllPoints(); b:SetPoint("TOPLEFT", p, "TOP", -w / 2, -y); b:SetSize(w, h); b:Show()
+        end
+        y = y + h
+    end
+    Strip(p.health, hh, 1)
+    pcall(p.health.SetMinMaxValues, p.health, 0, d.hpMax or 1); pcall(p.health.SetValue, p.health, d.hp or 0)
+    Strip(p.power, ph, 2)
+    pcall(p.power.SetMinMaxValues, p.power, 0, d.pwMax or 1); pcall(p.power.SetValue, p.power, d.pw or 0)
+    if hasXP then
+        Strip(p.xp, xh, 3)
+        p.xp:SetMinMaxValues(0, d.xpMax); p.xp:SetValue(d.xp or 0)
+    else
+        p.xp:Hide()
+    end
+    local barsBottom = y
+    -- texts and the mood on the bars
+    if d.dead then
+        p.hpText:SetText(""); p.pwText:SetText("")
+    else
+        if not pcall(p.hpText.SetFormattedText, p.hpText, "%s / %s", d.hp, d.hpMax) then p.hpText:SetText("") end
+        if not pcall(p.pwText.SetFormattedText, p.pwText, "%s / %s", d.pw, d.pwMax) then p.pwText:SetText("") end
+    end
+    p.lvl:SetText(Plain(d.level) and tostring(Plain(d.level)) or "")
+    p.name:SetText(Plain(d.name) or "")
+    -- dead: name and level greyed, "DEAD" over it all (the bars are empty, the rest gone)
+    local grey = d.dead and 0.55 or nil
+    if grey then p.name:SetTextColor(grey, grey, grey); p.lvl:SetTextColor(grey, grey, grey)
+    else p.name:SetTextColor(1, 1, 1); p.lvl:SetTextColor(1, 0.82, 0) end
+    p.deadF:SetShown(d.dead == true)
+    local m = (not d.dead) and d.mood and MOOD[d.mood]
+    if m then
+        p.mood:SetTexture(ns.MEDIA .. m.tex)
+        p.mood:SetVertexColor(m.color[1], m.color[2], m.color[3], 1)
+        p.mood:Show(); p.disc:Show()
+    else
+        p.mood:Hide(); p.disc:Hide()
+    end
+    p.moodPulse = m and m.pulse or nil
+    if geo then
+        p.name:SetFont(FONT, fs, "OUTLINE")
+        p.name:ClearAllPoints(); p.name:SetPoint("BOTTOMLEFT", p, "TOP", -w / 2 + 1, -(barsTop - 2))
+        p.lvl:SetFont(FONT, fs, "OUTLINE")
+        p.lvl:ClearAllPoints(); p.lvl:SetPoint("LEFT", p.health, "LEFT", 4, 0)
+        for t, b in pairs({ [p.hpText] = p.health, [p.pwText] = p.power }) do
+            t:SetFont(FONT_THIN, math.max(8, math.floor(b:GetHeight() * 0.68 + 0.5)), "")
+            t:SetShadowColor(0, 0, 0, 1); t:SetShadowOffset(1, -1); t:SetTextColor(1, 1, 1)
+            t:ClearAllPoints(); t:SetPoint("CENTER", b, "CENTER", 0, 0)
+        end
+        local ms = math.max(8, hh - 2 * px)
+        p.disc:ClearAllPoints(); p.disc:SetSize(ms, ms); p.disc:SetPoint("RIGHT", p.health, "RIGHT", -2 * px, 0)
+        p.mood:SetSize(ms, ms)
+        Ring(p, -w / 2, barsTop, w, barsBottom - barsTop, barsBottom - barsTop)
+        -- "DEAD": the frame's width (the picture is four times as wide as tall), centred on the bars
+        local dw = w * 1.05
+        p.deadTex:ClearAllPoints(); p.deadTex:SetSize(dw, dw / 4)
+        p.deadTex:SetPoint("CENTER", p, "TOP", 0, -(barsTop + barsBottom) / 2)
+    end
+    -- skills below
+    y = barsBottom + 5
+    for i, e in ipairs(d.skills) do
+        local f = PetSkillIcon(p, i)
+        f.slot, f.spellID, f.name = e.slot, e.spellID, e.name
+        if geo then
+            f:ClearAllPoints(); SizeIcon(f, ks)
+            f:SetPoint("TOPLEFT", p, "TOP", -w / 2 + (i - 1) * (ks + 4), -y)
+            f.auto:SetSize(ks + 4, ks + 4)
+            Ring(p, -w / 2 + (i - 1) * (ks + 4), y, ks, ks, ks)
+        end
+        pcall(f.tex.SetTexture, f.tex, e.tex)
+        f.auto:SetShown(e.auto)
+        if f.cd and _G.GetPetActionCooldown then
+            local st, dur, en = Ask(GetPetActionCooldown, e.slot)
+            if st and dur then pcall(f.cd.SetCooldown, f.cd, st, dur) end
+            if Plain(en) == 0 or Plain(dur) == 0 then pcall(f.cd.Clear, f.cd) end
+        end
+        f:Show()
+    end
+    for i = nk + 1, #(p.skills or {}) do p.skills[i]:Hide() end
+    if nk > 0 then y = y + ks end
+    if geo then
+        Place(p, s, w, math.max(y, barsBottom), "top", barsTop)
+        p.lines:Trim(); p.rings:Trim()
+    end
+    p:Show()
+    if not d.sample then PlaceMenuButton(p) end
+    state.panes.pet = (d.sample and "sample" or "pet") .. (" %d skills, %d debuffs%s"):format(nk, nd, hasXP and ", experience" or "")
+end
+
 -- Blizzard's personal resource display: off while our block shows health and power
 local prdOff = false
 local function PRD()
@@ -1856,19 +2345,32 @@ local function CastBar()
     end
 end
 
+-- each pane drawn on its own: one that errors is reported once (chat and the report log) and the
+-- rest keep going, instead of the same error ten times a second
+local failed = {}
+local function Safe(name, fn, ...)
+    local ok, err = pcall(fn, ...)
+    if ok or failed[name] then return end
+    failed[name] = true
+    state.errors = (state.errors or "") .. name .. ": " .. tostring(err) .. "; "
+    ns.Print("|cffff5555the " .. name .. " ran into an error:|r " .. tostring(err))
+    if ns.LogAdd then pcall(ns.LogAdd, "Cooldown panes error", { name .. ": " .. tostring(err) }) end
+end
+
 local function Update()
     if not db then return end
     local bw = ns.Buffs and ns.Buffs.Settings and ns.Buffs.Settings()
     ShowGrid(On() and (db.unlocked == true or (bw and bw.unlocked == true)) or false)
     HideBlizzard(On() and db.hideBlizzard)
     state.blizzard = _G.EssentialCooldownViewer and (db.hideBlizzard and "made invisible" or "left showing") or "no Cooldown Manager found"
-    DrawBlock()
-    DrawIconPane("essential", "Cooldowns: essential")
-    DrawIconPane("buffs", "Cooldowns: tracked buffs")
-    DrawIconPane("utility", "Cooldowns: utility")
-    DrawIconPane("items", "Cooldowns: items")
-    DrawIconPane("gear", "Cooldowns: gear")              -- after the items row: it sits on top of it
-    DrawBars()
+    Safe("resource bars", DrawBlock)
+    Safe("essential pane", DrawIconPane, "essential", "Cooldowns: essential")
+    Safe("tracked buffs pane", DrawIconPane, "buffs", "Cooldowns: tracked buffs")
+    Safe("utility pane", DrawIconPane, "utility", "Cooldowns: utility")
+    Safe("items pane", DrawIconPane, "items", "Cooldowns: items")
+    Safe("gear pane", DrawIconPane, "gear", "Cooldowns: gear")              -- after the items row: it sits on top of it
+    Safe("tracked bars pane", DrawBars)
+    Safe("pet frame", DrawPet)
     PRD()
     CastBar()
 end
@@ -1925,6 +2427,8 @@ end)
 
 ns.Cooldowns = {
     Settings = function() return db end,
+    -- the pet's mood (1 unhappy, 2 content, 3 happy) or nil, read the pet frame's way (the buff widgets' Feed Pet)
+    PetMood = function() return (PetMood()) end,
     SwingTopOn = function() return SwingTopOn() end,
     SetSwingTopOn = function(v)
         if not db then return end
@@ -1956,6 +2460,14 @@ ns.Cooldowns = {
     Debug = function(print)
         print(("cooldown panes: %s; Blizzard's Cooldown Manager %s"):format((On() and "on" or "off") .. (ns.BerryMode() and " (Berry Mode)" or ""), state.blizzard))
         print(("  layouts built so far: %d (only when something changes)"):format(state.layouts or 0))
+        print("  pet frame: " .. tostring(state.panes.pet or "-"))
+        print(("  pet mood: GetPetHappiness says %s; the game's pet frame icon: %s; mood buff: %s; using: %s"):format(
+            tostring(moodSeen.call or "-"), tostring(moodSeen.icon or "-"), tostring(moodSeen.buff or "-"),
+            tostring(panes.pet and panes.pet.data and panes.pet.data.moodFrom or "nothing")))
+        print(("  pet experience: GetPetExperience says %s; the game's pet experience bar: %s; using: %s"):format(
+            tostring(xpSeen.call or "-"), tostring(xpSeen.bar or "-"),
+            tostring(panes.pet and panes.pet.data and panes.pet.data.xpFrom or "nothing")))
+        if state.errors then print("  errors (each reported once): " .. state.errors) end
         do
             local sf = panes.block and panes.block.swingF
             print(("  swing timer on the bars: %s; now: %s"):format(tostring(state.swingTop or "-"),

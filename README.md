@@ -118,6 +118,17 @@ On the game's own nameplates Blizzard's shared crowd-control icon is moved aside
 shows ("Move CC icons aside"). Position, size, colours and the range settings are on the Nameplate
 tab under **Range crescent**. `docs/HunterBar.md` describes how the range detection works.
 
+## Pet frame
+
+Your pet in the resource bars' style (Cooldowns tab, Pet frame page): its name above; its health with
+its level at the left end and its mood at the right - a face that smiles (happy), is straight (content)
+or frowns and pulses (unhappy); its power; and a thin experience bar. Its
+debuffs sit in a row above (border by type, time left under each), its skills from the pet bar below
+with their cooldowns (a dashed gold ring on autocast ones). Hover anything for the game's tooltip; right-click the mood
+face for the pet's menu (Dismiss, Rename...), as on the game's pet frame. The pet bar stays as it is. Free-standing: move it with the other panes. The game's pet
+frame steps aside while it shows. A dead pet shows a big red "DEAD" over empty bars until it is revived; a
+dismissed pet hides the frame. Off in Berry Mode until turned on there.
+
 ## Profiles
 
 Settings are account-wide as standard: change something and every character has it. On the
@@ -144,6 +155,20 @@ Data files live in `Modules/ProfessionDB/Data/` and call
 Because of the GPLv3 data, the combined addon is licensed GPLv3 (`LICENSE.txt`).
 
 ## Changes
+
+3.27.0: Buff widgets: Feed Pet can take a side slot (Hunters; the "Feed Pet" button in the slot picker). It lights up while your pet is out, alive and less than happy (content or unhappy), and goes once it is happy again. The mood is read the pet frame's way.
+
+3.26.0: Pet frame: a dead pet shows large red "DEAD" across the frame (a red gradient, dark outline), its bars empty, its name and level greyed, no mood, skills or debuffs, until a living pet is back. A dismissed or stabled pet (needs Call Pet) hides the frame. The game mostly just removes a dead pet, so it goes by what it saw last (dead or at no health); kept per character over a reload. New media: Media/PetDead.tga (a full game restart needed).
+
+3.25.3: Pet frame: right-click the mood face for the pet's menu (Dismiss, Rename, Abandon...), as on the game's pet frame portrait; it is the game's secure unit button, a frame of its own over the face, lined up out of fights. The experience bar now shows whenever the game reports pet experience (it was hidden once the pet was level with you), and falls back to the game's own pet experience bar where the client's call gives nothing. /skt debug cd shows what each source sees.
+
+3.25.2: Pet frame: its sizes now follow the sliders a pixel at a time (they were rounded to whole grid boxes, so a step often did nothing and then jumped 8 pixels); only its place snaps to the grid. The mood face showed nothing where the client's happiness call gives no answer. The mood is now also read off the game's own pet frame's happiness icon, or failing that a buff on the pet named for its mood. /skt debug cd shows what each of the three sees and which one is used.
+
+3.25.1: Fixed: the pet frame never showed and errored ten times a second (text was set on font strings before they had a font, which the game refuses), setting off the game's "too many errors" warning. Each cooldown pane is now drawn on its own: one that errors is reported once in chat and the report log, and the rest keep going. /skt debug cd shows the pet frame's state and any such error.
+
+3.25.0: New pet frame in the resource bars' style (Cooldowns tab, Pet frame page): name, health with level and a mood face on it, power, experience bar, debuffs above and skills with cooldowns below, tooltips on hover, no clicking. Free-standing; the game's pet frame steps aside. New media: PetMoodHappy, PetMoodContent, PetMoodUnhappy, PetAutocast (a full game restart needed).
+
+3.24.0: Quest tracker: a dark rounded background fades in behind the tracker while the pointer is over it, and the quest under the pointer is lit in white (title and objectives). How dark: Quests tab, Size, "Background on hover" (60% as standard; 0% for none).
 
 3.23.0: Quest tracker: quests with a time limit show a countdown under the title, a clock and the time left (1:02:15, 14:52), from the game's own quest timers. In the last minute it turns red and the clock blinks. A quest the game marks failed shows one red "Failed" line. New media: Media/QuestClock.tga (a full game restart needed).
 

@@ -46,7 +46,8 @@ local function Build(panel)
         function(v) ns.SetFeatureOn(BF.Settings(), v); BF.Refresh() end,
         "Show the personal buffs pane: your class buff in the middle, your chosen buffs either side. Each lights "
         .. "up when you are missing it, or (for a buff you can put on others, like Thorns) when your tank is, with a "
-        .. "small shield on the icon. Rebirth lights up when someone in your group is dead and you have its seed. "
+        .. "small shield on the icon. Rebirth lights up when someone in your group is dead and you have its seed; "
+        .. "Feed Pet (Hunters) when your pet is out and less than happy. "
         .. "Berry Mode keeps its own on / off for this (off until you turn it on).")
 
     -- the designer row
@@ -147,6 +148,9 @@ local function Build(panel)
     picker.empty:SetPoint("TOPLEFT", 8, -26)
     picker.rebirth = W.Button(picker, "Rebirth", 90, function() picker.Choose(BF.REBIRTH) end)
     picker.rebirth:SetPoint("LEFT", picker.empty, "RIGHT", 6, 0)
+    picker.feed = W.Button(picker, "Feed Pet", 90, function() picker.Choose(BF.FEED_PET) end)
+    picker.feed:SetPoint("LEFT", picker.rebirth, "RIGHT", 6, 0)
+    do local ok, _, c = pcall(UnitClass, "player"); picker.feed:SetShown(ok and c == "HUNTER") end
     picker.none = Label(picker, 10); picker.none:SetPoint("TOPLEFT", 8, -56)
     picker.none:SetText("No helpful spells found in your spell book.")
     picker.cells = {}

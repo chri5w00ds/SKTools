@@ -43,6 +43,7 @@ ns.QUEST_DEFAULTS = {
     dungeonAll = true,                         -- in a dungeon: its quests even when not tracked
     spoken = true,                             -- Spoken's Play buttons, when Spoken is installed
     items = true,                              -- a quest's usable item, as a button by the quest
+    hoverBack = 0.6,                           -- the dark background while the pointer is over it (0 = none)
     unlocked = false,
     pvp = false,                               -- showing the PvP list
     collapsed = {},                            -- [region name] = true: folded
@@ -262,6 +263,32 @@ panel:SetFrameStrata("LOW")
 panel:SetClampedToScreen(true)
 panel:SetMovable(true)
 panel:Hide()
+
+-- The dark background while the pointer is over the tracker: a rounded panel (quarter circles at the
+-- corners, plain strips between) that fades in and out; how dark is a setting (hoverBack).
+local back, backShown = {}, 0
+do
+    local R = 6
+    local function Piece(tex, l, r, t, bt)
+        local x = panel:CreateTexture(nil, "BACKGROUND", nil, -8)
+        if tex then x:SetTexture(tex); x:SetTexCoord(l, r, t, bt) else x:SetColorTexture(1, 1, 1, 1) end
+        x:SetVertexColor(0, 0, 0, 0)
+        back[#back + 1] = x
+        return x
+    end
+    local O = 4                                -- how far it reaches past the text, all round
+    local tl = Piece(CIRCLE, 0, 0.5, 0, 0.5); tl:SetSize(R, R); tl:SetPoint("TOPLEFT", -O, O)
+    local tr = Piece(CIRCLE, 0.5, 1, 0, 0.5); tr:SetSize(R, R); tr:SetPoint("TOPRIGHT", O, O)
+    local bl = Piece(CIRCLE, 0, 0.5, 0.5, 1); bl:SetSize(R, R); bl:SetPoint("BOTTOMLEFT", -O, -O)
+    local br = Piece(CIRCLE, 0.5, 1, 0.5, 1); br:SetSize(R, R); br:SetPoint("BOTTOMRIGHT", O, -O)
+    local top = Piece(); top:SetPoint("TOPLEFT", tl, "TOPRIGHT"); top:SetPoint("BOTTOMRIGHT", tr, "BOTTOMLEFT")
+    local bot = Piece(); bot:SetPoint("TOPLEFT", bl, "TOPRIGHT"); bot:SetPoint("BOTTOMRIGHT", br, "BOTTOMLEFT")
+    local mid = Piece(); mid:SetPoint("TOPLEFT", tl, "BOTTOMLEFT"); mid:SetPoint("BOTTOMRIGHT", br, "TOPRIGHT")
+end
+local function BackAlpha(a)
+    backShown = a
+    for _, x in ipairs(back) do x:SetVertexColor(0, 0, 0, a) end
+end
 
 -- the title bar: "All Objectives", the quest count and the fold button (the PvP switch sits on the first region line)
 local bar = CreateFrame("Frame", nil, panel)
@@ -503,6 +530,19 @@ local function Clock(secs)
     return ("%d:%02d"):format(m, s)
 end
 -- each second (and on every redraw): the countdowns
+-- the quest under the pointer: its title and objective lines in white; back to their colours after
+local function Light(b, on)
+    if (b.lit or false) == on then return end
+    b.lit = on
+    local c = b.titleRGB
+    if on then b.title:SetTextColor(1, 1, 1) elseif c then b.title:SetTextColor(c[1], c[2], c[3]) end
+    for _, l in ipairs(b.lines) do
+        if l:IsShown() then
+            if on then l:SetTextColor(1, 1, 1) elseif l.rgb then l:SetTextColor(l.rgb[1], l.rgb[2], l.rgb[3]) end
+        end
+    end
+end
+
 local function TimerTick(b)
     local tm = b.timer
     if not (tm and tm:IsShown() and b.expires) then return end
@@ -716,7 +756,9 @@ Redraw = function()
             b.poi.arrow = arrow
             -- title
             b.title:SetText(TitleText(q))
-            b.title:SetTextColor(TitleColor(q))
+            b.titleRGB = { TitleColor(q) }
+            b.title:SetTextColor(b.titleRGB[1], b.titleRGB[2], b.titleRGB[3])
+            b.lit = nil                                  -- (lit again below if the pointer is on it)
             Size(b.title, fs)
             b.title:SetWidth(textW)
             local th = math.max(fs + 2, b.title:GetStringHeight() or 0)
@@ -745,6 +787,7 @@ Redraw = function()
                 l:SetText(o.text)
                 local c = o.failed and { 1, 0.29, 0.24 } or (o.done and DONE or LINE)
                 l:SetTextColor(c[1], c[2], c[3])
+                l.rgb = c
                 Size(l, fs - 1)
                 l:Show()
                 by = by + math.max(fs, l:GetStringHeight() or 0) + 1
@@ -1057,6 +1100,18 @@ local pending = false
 -- the items' range colour, a few times a second while any item button shows
 local rangeAcc, mouseAcc, timerAcc = 0, 0, 0
 driver:SetScript("OnUpdate", function(_, elapsed)
+    -- the pointer over the tracker: the background in (fast) or out, the quest under it lit
+    if panel:IsShown() then
+        local over = panel:IsMouseOver(4, -4, -4, 4) and true or false
+        local want = over and (tonumber(db and db.hoverBack) or 0.6) or 0
+        if backShown ~= want then
+            local step = elapsed / 0.15 * math.max(0.3, want, backShown)
+            BackAlpha(backShown < want and math.min(want, backShown + step) or math.max(want, backShown - step))
+        end
+        for _, b in ipairs(blocks) do
+            if b:IsShown() and b.questID then Light(b, over and b:IsMouseOver() or false) end
+        end
+    end
     -- the countdowns: every frame is more than needed; a few times a second keeps the blink even
     timerAcc = timerAcc + elapsed
     if timerAcc >= 0.1 then

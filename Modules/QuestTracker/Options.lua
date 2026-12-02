@@ -48,6 +48,11 @@ local function Build(panel)
     panel:Add(W.Slider(panel, "Text size", 10, 18, 1,
         function() return T().fontSize or 13 end,
         function(v) T().fontSize = v; R() end, W.px, CW), L, -240)
+    local hb = panel:Add(W.Slider(panel, "Background on hover", 0, 1, 0.05,
+        function() return T().hoverBack or 0.6 end,
+        function(v) T().hoverBack = v end, W.percent, CW), R2, -240)
+    hb.tooltip = "A dark background fades in behind the tracker while the pointer is over it; this sets how dark. "
+        .. "0% leaves it off. The quest under the pointer is lit in white either way."
 
     ------------------------------------------------------------------
     local QL = function() return ns.QuestLevels.Settings() or {} end
