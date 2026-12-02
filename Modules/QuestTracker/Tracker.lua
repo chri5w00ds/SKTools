@@ -97,6 +97,35 @@ local function IsComplete(questID, info)
     return info and Plain(info.isComplete) == 1 or (info and Plain(info.isComplete) == true) or false
 end
 
+-- Quests with a time limit: when each runs out (GetTime() seconds), by quest ID. From the game's own
+-- timers: C_QuestLog.GetTimeAllowed (total and elapsed) where the client has it, else the old quest
+-- timer list (GetQuestTimers, seconds left each, matched to log lines by GetQuestIndexForTimer).
+local expires = {}
+local function ReadTimers(list)
+    wipe(expires)
+    local now = GetTime()
+    local byIndex = {}
+    for _, q in ipairs(list) do byIndex[q.index] = q end
+    if Q and Q.GetTimeAllowed then
+        for _, q in ipairs(list) do
+            local total, elapsed = Ask(Q.GetTimeAllowed, q.questID)
+            if type(total) == "number" and total > 0 and type(elapsed) == "number" then
+                expires[q.questID] = now + math.max(0, total - elapsed)
+            end
+        end
+    end
+    if _G.GetQuestTimers and _G.GetQuestIndexForTimer then
+        local ok, t = pcall(function() return { GetQuestTimers() } end)
+        for i, left in ipairs(ok and t or {}) do
+            left = Plain(left)
+            local idx = Ask(GetQuestIndexForTimer, i)
+            local q = idx and byIndex[idx]
+            if q and type(left) == "number" and not expires[q.questID] then expires[q.questID] = now + math.max(0, left) end
+        end
+    end
+    for _, q in ipairs(list) do q.expires = expires[q.questID] end
+end
+
 -- every quest in the log, with the region header it sits under
 local function ReadLog()
     Q = _G.C_QuestLog
@@ -117,6 +146,7 @@ local function ReadLog()
                     header = header or "Other", tagID = tagID, tagName = tagName,
                     complete = IsComplete(id, info), watched = IsWatched(id, i),
                     group = (Plain(info.suggestedGroup) or 0) > 0,
+                    failed = (Q.IsFailed and Ask(Q.IsFailed, id) == true) or Plain(info.isComplete) == -1,
                 }
                 -- its usable item, as the game's tracker shows it (and once done only if the game says so)
                 local link, icon, charges, whenDone = Ask(_G.GetQuestLogSpecialItemInfo, i)
@@ -127,6 +157,7 @@ local function ReadLog()
             end
         end
     end
+    ReadTimers(list)
     return list
 end
 
@@ -422,9 +453,69 @@ local function Block(i)
             if _G.QuestLog_Update then pcall(QuestLog_Update) end
         end
     end)
+    -- hovering a quest in a group: the game's own tooltip of everyone's progress on it, as its
+    -- tracker shows (GameTooltip:SetQuestPartyProgress; groupmates need no addon). The whole quest
+    -- answers, title and objective lines, on the side of it away from the screen's edge.
+    local function Enter(self)
+        local tip = _G.GameTooltip
+        if not (b.questID and tip) then return end
+        local x = b:GetCenter()
+        local w = UIParent and UIParent:GetWidth()
+        tip:SetOwner(b, (x and w and x > w / 2) and "ANCHOR_LEFT" or "ANCHOR_RIGHT")
+        local ok = false
+        if tip.SetQuestPartyProgress then
+            ok = pcall(tip.SetQuestPartyProgress, tip, b.questID, false, false)
+            ok = ok and (tip:NumLines() or 0) > 0
+        end
+        if not ok and _G.GetQuestLink and tip.SetHyperlink then
+            -- no group tooltip in this client: the quest's own link tooltip (title and objectives)
+            local link = Plain(select(2, pcall(GetQuestLink, b.questID)))
+            if type(link) == "string" then ok = pcall(tip.SetHyperlink, tip, link) end
+            ok = ok and (tip:NumLines() or 0) > 0
+        end
+        state.tip = ok and "shown" or "nothing to show"
+        if ok then tip:Show() else tip:Hide() end
+    end
+    local function Leave() if _G.GameTooltip then GameTooltip:Hide() end end
+    b:EnableMouse(true)
+    b:SetScript("OnEnter", Enter); b:SetScript("OnLeave", Leave)
+    b.titleBtn:SetScript("OnEnter", Enter); b.titleBtn:SetScript("OnLeave", Leave)
+    -- the countdown on a quest with a time limit: a clock and the time left (red, the clock blinking,
+    -- in the last minute)
+    b.timer = CreateFrame("Frame", nil, b)
+    b.timer.clock = b.timer:CreateTexture(nil, "ARTWORK")
+    pcall(b.timer.clock.SetTexture, b.timer.clock, ns.MEDIA .. "QuestClock", nil, nil, "TRILINEAR")
+    b.timer.clock:SetPoint("LEFT")
+    b.timer.text = b.timer:CreateFontString(nil, "OVERLAY")
+    b.timer.text:SetFontObject(FontObj("ObjectiveTrackerLineFont", "GameFontHighlight"))
+    b.timer.text:SetPoint("LEFT", b.timer.clock, "RIGHT", 4, 0)
+    b.timer:Hide()
     b.lines = {}
     blocks[i] = b
     return b
+end
+
+-- the time left as the game writes it: 1:02:15, 14:52, 0:47
+local function Clock(secs)
+    secs = math.max(0, math.floor(secs + 0.5))
+    local h, m, s = math.floor(secs / 3600), math.floor(secs % 3600 / 60), secs % 60
+    if h > 0 then return ("%d:%02d:%02d"):format(h, m, s) end
+    return ("%d:%02d"):format(m, s)
+end
+-- each second (and on every redraw): the countdowns
+local function TimerTick(b)
+    local tm = b.timer
+    if not (tm and tm:IsShown() and b.expires) then return end
+    local left = b.expires - GetTime()
+    tm.text:SetText(Clock(left))
+    local last = left < 60
+    local r, g, bl = 1, 1, 1
+    if last then r, g, bl = 1, 0.29, 0.24 end
+    tm.text:SetTextColor(r, g, bl)
+    tm.clock:SetVertexColor(r, g, bl, 1)
+    -- the last minute: the clock blinks (on half a second, off half a second)
+    tm.clock:SetAlpha(last and (math.floor(GetTime() * 2) % 2 == 0 and 1 or 0.15) or 1)
+    tm.last = last
 end
 
 local function Line(b, k)
@@ -457,6 +548,10 @@ end
 -- the objective lines: the game's own words, or for a quest with none, its summary
 local function Objectives(q)
     local out = {}
+    -- failed (a timed quest that ran out, an escort that died): one red line saying so, as the game's
+    if q.failed then
+        return { { text = Plain(_G.QUEST_WATCH_QUEST_FAILED) or Plain(_G.FAILED) or "Failed", done = false, plain = true, failed = true } }
+    end
     local objs = Q and Q.GetQuestObjectives and Ask(Q.GetQuestObjectives, q.questID)
     if type(objs) == "table" then
         for _, o in ipairs(objs) do
@@ -580,6 +675,7 @@ Redraw = function()
             local b = Block(nb)
             b.questID, b.index = nil, nil
             b.poi:Hide(); if b.spoken then b.spoken:Hide() end
+            b.timer:Hide(); b.expires = nil
             b.titleBtn:ClearAllPoints(); b.titleBtn:SetPoint("TOPLEFT", INDENT, 0); b.titleBtn:SetSize(inner - INDENT, fs + 4)
             b.title:SetText(g.empty); b.title:SetTextColor(DONE[1], DONE[2], DONE[3]); Size(b.title, fs)
             for _, l in ipairs(b.lines) do l:Hide() end
@@ -625,15 +721,29 @@ Redraw = function()
             b.title:SetWidth(textW)
             local th = math.max(fs + 2, b.title:GetStringHeight() or 0)
             b.titleBtn:ClearAllPoints(); b.titleBtn:SetPoint("TOPLEFT", INDENT, 0); b.titleBtn:SetSize(textW, th)
-            -- objectives
+            -- the countdown, under the title
             local by = th + 2
+            b.expires = (not q.failed and not q.complete) and q.expires or nil
+            if b.expires then
+                local tm = b.timer
+                tm:ClearAllPoints(); tm:SetPoint("TOPLEFT", b, "TOPLEFT", INDENT + 4, -by)
+                tm:SetSize(textW - 4, fs)
+                tm.clock:SetSize(fs - 2, fs - 2)
+                Size(tm.text, fs - 1)
+                tm:Show()
+                TimerTick(b)
+                by = by + fs + 1
+            else
+                b.timer:Hide()
+            end
+            -- objectives
             local objs = Objectives(q)
             for k, o in ipairs(objs) do
                 local l = Line(b, k)
                 l:ClearAllPoints(); l:SetPoint("TOPLEFT", b, "TOPLEFT", INDENT + (o.plain and 0 or 4), -by)
                 l:SetWidth(textW - 4)
                 l:SetText(o.text)
-                local c = o.done and DONE or LINE
+                local c = o.failed and { 1, 0.29, 0.24 } or (o.done and DONE or LINE)
                 l:SetTextColor(c[1], c[2], c[3])
                 Size(l, fs - 1)
                 l:Show()
@@ -658,7 +768,7 @@ Redraw = function()
         pvp:SetPoint("RIGHT", panel, "TOPRIGHT", -(PAD + 22), -(26 + 2 + 10))
     end
     pvp:Show()
-    for i = nb + 1, #blocks do blocks[i]:Hide(); blocks[i].questID = nil; if blocks[i].spoken then blocks[i].spoken:Hide() end end
+    for i = nb + 1, #blocks do blocks[i]:Hide(); blocks[i].questID, blocks[i].expires = nil, nil; if blocks[i].spoken then blocks[i].spoken:Hide() end end
 
     list:SetSize(w, math.max(1, y))
     local shown = math.min(y, db.maxHeight or 520)
@@ -695,20 +805,80 @@ local function GameTrackers()
 end
 local function Fighting() return InCombatLockdown and InCombatLockdown() end
 
+-- See-through, it would still catch the mouse: clicks meant for the world landed on an invisible
+-- quest line or marker. So while ours is on, the game's tracker and everything in it stops taking
+-- the mouse, and gets it back as it was when ours goes off. Out of a fight only (the game may
+-- refuse mouse changes to its frames in one); lines the game adds mid-fight are done once it ends.
+-- EnableMouse runs none of the game's code, so nothing is left "touched" for the next fight.
+local unclicked = {}          -- [frame] = { mouse, wheel } as they were before we turned them off
+local function Unclick(f, depth)
+    if depth > 8 or type(f) ~= "table" then return end
+    if f.IsMouseEnabled and f.EnableMouse and not unclicked[f] then
+        local okM, mouse = pcall(f.IsMouseEnabled, f)
+        local okW, wheel = false, false
+        if f.IsMouseWheelEnabled then okW, wheel = pcall(f.IsMouseWheelEnabled, f) end
+        mouse, wheel = okM and mouse == true, okW and wheel == true
+        if mouse or wheel then
+            unclicked[f] = { mouse, wheel }
+            if mouse then pcall(f.EnableMouse, f, false) end
+            if wheel then pcall(f.EnableMouseWheel, f, false) end
+        end
+    elseif unclicked[f] and f.IsMouseEnabled then
+        -- the game turned it back on (a line reused for another quest): off again
+        local ok, mouse = pcall(f.IsMouseEnabled, f)
+        if ok and mouse == true then pcall(f.EnableMouse, f, false) end
+    end
+    if f.GetChildren then
+        for _, c in ipairs({ f:GetChildren() }) do Unclick(c, depth + 1) end
+    end
+end
+local function Reclick()
+    for f, was in pairs(unclicked) do
+        if was[1] then pcall(f.EnableMouse, f, true) end
+        if was[2] and f.EnableMouseWheel then pcall(f.EnableMouseWheel, f, true) end
+    end
+    wipe(unclicked)
+end
+
 local function Apply(f)
     local want = wantHidden and 0 or 1
-    if (f:GetAlpha() or 1) == want then return end
-    pcall(f.SetAlpha, f, want)                         -- runs none of the game's code; fine in a fight
+    if (f:GetAlpha() or 1) ~= want then
+        pcall(f.SetAlpha, f, want)                     -- runs none of the game's code; fine in a fight
+    end
+    if wantHidden then
+        if Fighting() then pendingBlizzard = true else Unclick(f, 0) end
+        return
+    end
     -- (an older SKTools may have hidden it this session: shown again only out of a fight)
-    if not wantHidden and hiddenByUs[f] then
+    if hiddenByUs[f] then
         if Fighting() then pendingBlizzard = true; return end
         hiddenByUs[f] = nil; pcall(f.Show, f)
     end
 end
 
+-- Ours on top: the game's tracker sits a layer above ours by default, so even see-through it lay
+-- over ours and took its hovers and clicks. Ours goes into the same layer as the game's (never a
+-- lower one than its own MEDIUM) and above it there.
+local STRATA = { BACKGROUND = 1, LOW = 2, MEDIUM = 3, HIGH = 4, DIALOG = 5 }
+local function Lift()
+    local strata, level = "MEDIUM", 1
+    for _, f in ipairs(GameTrackers()) do
+        local okS, st = pcall(f.GetFrameStrata, f)
+        local okL, lv = pcall(f.GetFrameLevel, f)
+        if okS and STRATA[st] and STRATA[st] > STRATA[strata] then strata, level = st, 1 end
+        if okS and st == strata and okL and type(lv) == "number" and lv > level then level = lv end
+    end
+    if panel:GetFrameStrata() ~= strata then panel:SetFrameStrata(strata) end
+    if (panel:GetFrameLevel() or 0) < level + 20 then panel:SetFrameLevel(level + 20) end
+    state.layer = ("ours %s %d"):format(strata, panel:GetFrameLevel() or 0)
+end
+
 local function SetGameTracker(hide)
     wantHidden = hide and true or false
     pendingBlizzard = nil
+    if not wantHidden and next(unclicked) then
+        if Fighting() then pendingBlizzard = true else Reclick() end
+    end
     for _, f in ipairs(GameTrackers()) do
         if not hookedShow[f] then
             hookedShow[f] = true
@@ -718,7 +888,8 @@ local function SetGameTracker(hide)
         Apply(f)
     end
     state.blizzard = (pendingBlizzard and "waiting for the fight to end; " or "")
-        .. (hide and "the game's tracker see-through" or "the game's tracker shown")
+        .. (hide and ("the game's tracker see-through, %d of its parts not taking the mouse"):format((function() local n = 0; for _ in pairs(unclicked) do n = n + 1 end; return n end)())
+            or "the game's tracker shown")
 end
 
 ----------------------------------------------------------------------
@@ -837,6 +1008,7 @@ PlaceItems = function()
                     btn.count:SetText((b.item.charges and b.item.charges > 1) and tostring(b.item.charges) or "")
                     btn:ClearAllPoints()
                     btn:SetPoint("TOPRIGHT", UIParent, "BOTTOMLEFT", b:GetRight() or 0, bt or 0)
+                    btn:SetFrameStrata(panel:GetFrameStrata())
                     btn:SetFrameLevel(panel:GetFrameLevel() + 10)
                     btn:Show()
                     ItemLook(btn)
@@ -868,6 +1040,7 @@ local function Refresh()
         return
     end
     SetGameTracker(true)
+    Lift()
     Redraw()
     panel:Show()
     PlaceItems()
@@ -882,8 +1055,22 @@ fold:SetScript("OnClick", function() if db then db.minimized = not db.minimized;
 local driver = CreateFrame("Frame")
 local pending = false
 -- the items' range colour, a few times a second while any item button shows
-local rangeAcc = 0
+local rangeAcc, mouseAcc, timerAcc = 0, 0, 0
 driver:SetScript("OnUpdate", function(_, elapsed)
+    -- the countdowns: every frame is more than needed; a few times a second keeps the blink even
+    timerAcc = timerAcc + elapsed
+    if timerAcc >= 0.1 then
+        timerAcc = 0
+        for _, b in ipairs(blocks) do if b.expires and b:IsShown() then TimerTick(b) end end
+    end
+    -- the game turns the mouse back on for tracker lines it reuses: checked again each second
+    mouseAcc = mouseAcc + elapsed
+    if mouseAcc >= 1 then
+        mouseAcc = 0
+        if wantHidden and not Fighting() then
+            for _, f in ipairs(GameTrackers()) do Unclick(f, 0) end
+        end
+    end
     rangeAcc = rangeAcc + elapsed
     if rangeAcc < 0.3 then return end
     rangeAcc = 0
@@ -950,6 +1137,19 @@ ns.QuestTracker = {
     end,
     Debug = function(print)
         print(("quest tracker: %s; view %s; %d quests in %d groups; %s"):format(state.why, state.view, state.quests, state.regions, state.blizzard))
+        print(("  layers: %s; the game's: %s; hover tooltip: %s (last: %s)"):format(tostring(state.layer),
+            (function() local t = {}; for _, f in ipairs(GameTrackers()) do t[#t + 1] = ("%s %s %s"):format(f:GetName() or "?",
+                tostring(select(2, pcall(f.GetFrameStrata, f))), tostring(select(2, pcall(f.GetFrameLevel, f)))) end
+                return #t > 0 and table.concat(t, ", ") or "none" end)(),
+            (_G.GameTooltip and _G.GameTooltip.SetQuestPartyProgress) and "group progress" or "quest link only", tostring(state.tip)))
+        if _G.GetMouseFoci then
+            local t = {}
+            local okF, foci = pcall(GetMouseFoci)
+            for _, f in ipairs(okF and type(foci) == "table" and foci or {}) do
+                if type(f) == "table" and f.GetName then t[#t + 1] = f:GetName() or (f:GetParent() and f:GetParent():GetName() and (f:GetParent():GetName() .. ".child")) or "unnamed" end
+            end
+            print("  under the mouse: " .. (#t > 0 and table.concat(t, ", ") or "nothing"))
+        end
         local spokenThere = type(_G.Spoken) == "table" and type(_G.VoiceOver) == "table" and _G.VoiceOver.QuestOverlayUI ~= nil
         print(("  Spoken: %s; markers: %s; item buttons: %s%s"):format(spokenThere and "found" or "not found",
             "own", itemsWork and "ok" or "this client has no secure button",

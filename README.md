@@ -6,7 +6,7 @@ A set of interface tools in one addon for **WoW Forever**.
 | --- | --- |
 | Profession DB | Search materials and mobs, pin their locations on the world map and minimap (Leatherworking, Tailoring data) |
 | Action Bar | Tints action bar icons when out of range or short on mana, rage, energy or focus; bars that hide until hovered |
-| Nameplates | Enemy nameplates with quest counters, quest-starter icon and rare glow, class sets (combo points, Hunter range bow, skill icons, Shaman totems), GCD meter |
+| Nameplates | Enemy nameplates with quest counters, quest-starter icon and rare glow, class sets (combo points, Hunter range crescent, skill icons, Shaman totems), GCD meter |
 | Cooldowns | Our own panes for Blizzard's Cooldown Manager, with health, power and cast bars |
 | Widgets | Personal and missing class buff icons |
 | Button Box | Gathers the buttons other addons put round the minimap into one box |
@@ -62,7 +62,7 @@ Version 2.0 redraws every enemy nameplate with its own square-edged frames. Bliz
 - **Your target:** 20% bigger, with a thicker white border (both are settings).
 - **Cast bar:** under the health bar with the spell icon on the left, then the spell name and the time left. Yellow normally, deep orange when the cast is aimed at you.
 - **Level box:** to the right of the bar, crossed swords over the level. The quest kill count sits above it (diamond marker) and the loot count below it (purse marker); the quest-starter icon sits outside it on the right.
-- **Left of the bar** (all scaling with the target): combo points (Rogue, Druid) or the Hunter range bow (a sword in melee range), with its string tucked behind the level box; no wider than the combo points. Left of those: Shred over Claw, almost touching, with the Bite / Shifting Power icon laid over the middle of the pair, leaving 30% of each showing.
+- **Left of the bar** (all scaling with the target): combo points (Rogue, Druid) or the Hunter range crescent, on the same arc. Left of those: Shred over Claw, almost touching, with the Bite / Shifting Power icon laid over the middle of the pair, leaving 30% of each showing.
 - **Crowd-control icon:** Blizzard's shared CC icon is moved under the cast bar.
 
 If something looks wrong in the game, `/skt debug plates` (or "Debug to chat" on the Plates tab) lists what the game gave us: which API calls exist, what Blizzard's plate holds, and whether the cast bar has a timer. Forever can hide health and cast values from addons; they are only ever handed to status bars and text, never compared.
@@ -106,18 +106,17 @@ A third icon sits to the left of the target's health bar (Druid, Cat Form, attac
 
 Combo points and energy may be hidden by the game in some situations; if they are, the icon stays off rather than guessing.
 
-## Hunter range bow
+## Hunter range crescent
 
 Your target's nameplate shows how far away it is, in the spot the combo points use for Rogues and
-Druids: a **bow** (arrow nocked, green) in shoot range and a **sword** (red, pulsing) in melee
-range, so the two differ by shape as well as colour. In the dead zone and out past shoot range
-there is nothing. The bow's string and the arrow's feathers sit behind the level box; the class-set
-icons sit on top of it. It only shows for a Hunter with a bow equipped.
+Druids: a crescent, **green** in shoot range and **red** in melee range (it pulses, so the two differ
+by more than colour). In the dead zone and out past shoot range there is no crescent. It only shows
+for a Hunter with a bow equipped; a gun or crossbow hides it.
 
-Gold trim, dome shading, a glow in the zone colour and a dark outline can each be switched off.
-On the game's own nameplates Blizzard's shared crowd-control icon is moved aside while it shows
-("Move CC icons aside"). Position, size, colours and the range settings are on the Nameplate tab
-under **Range bow**. `docs/HunterBar.md` describes how the range detection works.
+Silver border, dome shading, a glow in the zone colour and a dark outline can each be switched off.
+On the game's own nameplates Blizzard's shared crowd-control icon is moved aside while the crescent
+shows ("Move CC icons aside"). Position, size, colours and the range settings are on the Nameplate
+tab under **Range crescent**. `docs/HunterBar.md` describes how the range detection works.
 
 ## Profiles
 
@@ -144,8 +143,24 @@ Data files live in `Modules/ProfessionDB/Data/` and call
 
 Because of the GPLv3 data, the combined addon is licensed GPLv3 (`LICENSE.txt`).
 
-3.12.5: Quest tracker: the title is back on the bar's shadow (18 px in), still 2 px lower. The PvP swords always keep their spot at the right of the line below the bar, even when folded or when no region is listed.
-3.16.0: Flight timer (Modules/Widgets/FlightTimer.lua), drawn on the game's flight exit button: a sweep drains round it, with the time left and the destination under it. A route is timed the first time it is flown (counting up, with an up arrow) and counted down after. Times are shared by all characters and refreshed on each full flight; a flight cut short teaches nothing. With no exit button it stands alone at the bottom middle. On the Widgets tab, beside Zone text: on to start, off in Berry Mode.
+## Changes
+
+3.23.0: Quest tracker: quests with a time limit show a countdown under the title, a clock and the time left (1:02:15, 14:52), from the game's own quest timers. In the last minute it turns red and the clock blinks. A quest the game marks failed shows one red "Failed" line. New media: Media/QuestClock.tga (a full game restart needed).
+
+3.22.2: Resource bars' swing timer: the top line is back to one pixel and the red section is gone; the diamond stays. For ranged, a thin white arrow inside the top of the health bar points up at the line where the last half second starts. The nameplate swing timer is unchanged.
+
+3.22.1: The resource bars' swing diamond is now the size the nameplate one is on your target at 80% overall size (it follows the nameplate's swing strip height and target size).
+
+3.22.0: Swing timer on the resource bars. The bars' top line is twice as thick (the extra pixel above, so the bars keep their height; the rounded corners match) and the nameplate swing timer's diamond runs along it: left to right in melee, right to left for ranged with the last half second in red. Same timing as the nameplate one. Switch: Cooldowns tab, resource display page, "Swing timer along the top line"; off in Berry Mode until turned on.
+
+3.21.2: Hunter range icon back to the crescent (as in 3.15.1): green in shoot range, red and pulsing in melee, with its silver border. The bow and sword art are removed. Nothing else changes: the level box centring, the 30-yard brackets and the rest stay.
+
+3.21.1: Quest tracker fixes. The game's see-through tracker sat a layer above ours, so it took hovers and clicks meant for ours: ours now sits above it. The game's tracker parts it turns the mouse back on for are turned off again within a second. Hovering a quest now shows its tooltip solo too, using the quest's own tooltip where the client has no group one. New: /skt debug tracker (layers, tooltip, what's under the mouse).
+
+3.21.0: Quest tracker: hovering a quest (its title or objective lines) while in a group shows the game's own tooltip of everyone's progress on it, as the game's tracker does. It comes from the game, so groupmates need no addon. Solo, nothing pops up.
+
+3.20.4: Fixed: the game's see-through quest tracker still caught clicks, so clicks meant for the world could land on its invisible quest lines and markers. While the SKTools tracker is on, the game's tracker and everything in it no longer take the mouse, and get it back as before when ours is turned off. Done out of fights only; lines the game adds mid-fight are done once the fight ends.
+
 3.20.3: Fixed: the repeated SetPassThroughButtons blocked calls in fights. The game's own quest tracker is now made fully see-through instead of hidden. Hiding it ran the game's hide code under SKTools' name, which left its quest markers marked as touched by an addon, so the game blocked them in fights. Also: a quest opened straight away with no level is asked to load and tagged once it has.
 3.20.2: Day/night button: the click is caught both as a click and as a mouse-up (counted once). The button is also looked for on the minimap cluster, and hooked again as the game loads if it was made after login. New /skt debug daynight shows what was found and which frame is under the mouse.
 3.20.1: Fixed: Shifting Power never showed in combat. With energy hidden from addons, only the full-energy Bite was considered. Now Shifting Power sits under Bite in the same spot, revealed from the energy level at which it gets you to full: maximum energy, less its energy gain, less regen over its GCD, all readable. Bite on top covers it at full energy. If its cooldown is hidden too, the game fades it while on cooldown. /skt debug icons shows the level.
@@ -159,6 +174,7 @@ Because of the GPLv3 data, the combined addon is licensed GPLv3 (`LICENSE.txt`).
 3.18.1: New range art. The bow is a slim longbow with recurved, gold-capped tips, silver bands and a pale banded grip, at 90% of the old size. The sword's outline is traced from the curved sword Chris picked: upright, with a long dark banded grip and curled pommel, a steel guard, and a blade whose hooked tip curls right above the level box. The tooltips and layering are unchanged.
 3.18.0: The game's message line (quest progress such as "Naga Spinefin slain: 1/9", and the red errors that share it) can be moved like the zone text. Both now sit under "Game text" on the Widgets tab, each off to start (Berry Mode too). They are dragged with Unlock widgets or the bee button's Ctrl+right-click, and Reset positions puts them back. One mover in ZoneText.lua handles both.
 3.17.0: The Hunter range crescent is now a bow and a sword: an ornate recurve bow with an arrow nocked (green) in shoot range, a tantō (red, pulsing) in melee range. The bow's string and the arrow's feathers tuck behind the level box, and it takes no more room than the combo points. It sits under the level box and under the class-set icons, which draw on top of the arrowhead. Gold trim, dome shading, glow and outline stay switchable (Silver border is now Gold trim). The old crescent textures are removed; settings carry over.
+3.16.0: Flight timer (Modules/Widgets/FlightTimer.lua), drawn on the game's flight exit button: a sweep drains round it, with the time left and the destination under it. A route is timed the first time it is flown (counting up, with an up arrow) and counted down after. Times are shared by all characters and refreshed on each full flight; a flight cut short teaches nothing. With no exit button it stands alone at the bottom middle. On the Widgets tab, beside Zone text: on to start, off in Berry Mode.
 3.15.1: Settings window: the tabs are in two rows, each row's tabs the same width and filling the window, so every title has room inside its tab (with ten tabs in one row they spilled over the edges). The window is 26 px taller, so every tab's content area keeps its size.
 3.15.0: Quest levels in NPC dialogs (Modules/QuestTracker/NpcLevels.lua): "[12] " in the tracker's colours (red, orange, yellow, green, grey by difficulty) before each quest's name where an NPC offers or takes quests (the gossip list and the greeting list), and on the quest's own page when opened from that list. The game's text is kept, and grey (trivial) quests keep their colour. Its tick box on the Quests tab, under "Talking to NPCs", is on to start and off in Berry Mode.
 3.14.1: The bee button's unlock (Ctrl+right-click) shows the zone text and the PvP icon for dragging straight away, along with the panes.
@@ -166,6 +182,7 @@ Because of the GPLv3 data, the combined addon is licensed GPLv3 (`LICENSE.txt`).
 3.13.2: Quest tracker: shift-clicking a quest with the chat box open puts its link in chat, as the game's tracker does. With the chat box closed it still stops tracking the quest, but in a fight that waits until the fight is over: untracking from an addon mid-fight made the game's tracker rebuild its quest markers under SKTools' name, a blocked call.
 3.13.1: Quest tracker: a quest clicked in a fight opens in the quest log once the fight is over. Opening the map from an addon mid-fight made the game block its quest markers' SetPassThroughButtons. A blocked call is now reported by SKTools itself rather than under (Range): it is said in chat once, and the report log gets what SKTools did to the game's frames in the 30 seconds before.
 3.13.0: Tidy-up. The old vertical Hunter range bar is gone, along with its settings and commands; the range detection stays for the crescent. /sdb, /sm, /skr, /rb and /rangebar are folded into /skt (/skt map, /skt marks, /skt range). The seven debug reports are one command, /skt debug <part>. /skt healtrace and /skt cddebug login are gone, since their problems are solved. Also gone: unused code and the quest marks' pre-merge settings conversions. Fixed: /skt quest opened Nameplates instead of Quests. The tab shortcuts are trimmed, the help lists everything, and the starter profile is refreshed from the current setup.
+3.12.5: Quest tracker: the title is back on the bar's shadow (18 px in), still 2 px lower. The PvP swords always keep their spot at the right of the line below the bar, even when folded or when no region is listed.
 3.12.4: Quest tracker: the title and count sit 2 px lower, giving room above the capitals, and the title starts at the left now that the swords have moved. The PvP swords are on the first region line at the right, before its fold sign, or in the title bar when no region is listed. The region fold sign is raised to the middle of its line.
 3.12.3: Quest tracker: the PvP swords sit 2 px further right and 2 px lower.
 3.12.2: Quest tracker: the PvP switch is just the crossed swords, with no box behind it, and sits 4 px closer to the title, clear of the bar's end caps. It is grey for your quests and in colour while the PvP list shows.
@@ -229,153 +246,79 @@ Because of the GPLv3 data, the combined addon is licensed GPLv3 (`LICENSE.txt`).
 2.26.0: Berry Mode is now a switch for the whole addon (bottom of the settings window, and still on the Nameplates tab). It keeps the nameplates (red), action bar, Profession DB and Button Box; the cooldown panes and the widgets start off in it but have their own Berry Mode on/off, so they can be turned on. New features will start off in Berry Mode the same way. The Blizzard personal resource display module is gone; the Cooldowns tab's second page is now "Resource display" for our own bars: background opacity, left-to-right gradient, cylinder shading, Druid energy bar, and colours for health, mana, energy, rage, focus, other power and the cast bar, which is now pink.
 2.25.6: Settings tabs reordered (Button Box, Nameplates, Cooldowns, Widgets, Action Bar, Profession DB, Profiles). The Personal Resource Bars tab is now the "Blizzard's resource display" page of the Cooldowns tab, next to "Cooldown panes" (/skt prd still opens it). New "Open Blizzard's Cooldown Manager" button on the Cooldowns tab, to add or remove what is tracked.
 2.25.5: Cooldown pane sizes in grid boxes: the Cooldowns tab's size sliders (bar width, the bar heights, icon sizes, the tracked bars' width and height) count whole grid boxes, shown with their pixels, and while snapping is on every pane is drawn in grid lengths with a pixel taken off its far side, so its far frame lines land on grid lines too.
-
 2.25.4: Cooldown panes move box by box while dragged: the pane follows the cursor in grid steps with its frame lines on the grid lines, so where it shows is where it stays, and one box of cursor movement moves it one box. Snapping to another pane only pulls within 3 pixels of where you drag it (it pulled from 8, a whole box, so a centred pane jumped back unless moved two boxes).
-
 2.25.3: Settings window: the tabs are spread evenly, the same margin on both sides and the same gap between each two (the last one no longer sits too far right). Cooldowns tab: the right column's settings are two to a row, clear of the frame at the bottom.
-
 2.25.2: Snap to grid matches the grid: the grid lines are exactly one screen pixel, starting at their grid position, and a dropped pane's frame lines (left, and along its fixed edge) land on them.
-
 2.25.1: Tracked buffs and tracked bars show only what is up right now: a tracked buff appears when it lands and goes when it falls off (examples still show while the panes are unlocked).
-
 2.25.0: Cooldown panes, frames redone: each pane (or each run of equal-width rows in one) has a frame ring drawn over its content: smooth rounded corner pieces (Media/RingCorner, which also cover the content's square corners, so nothing pokes out and no masks are needed) and edges exactly one screen pixel thick at your UI scale, in the widget frames' silver. The Essential icons are a pane of their own (their size and per-row settings move over). A dropped pane also snaps to other panes: flush against one's top or bottom (the two frames sharing a line) and onto its centre line.
-
 2.24.5: Cooldown panes: outline lines now sit just outside the edges they outline (they straddled them by half a pixel, which left a see-through pixel between the health bar and the line above it); the silver line between the icons and the bars fills the pixel left for it, with the icons above it; the icons' rounded-corner masks are set once instead of being taken off and put back every refresh, which left the icons square; the tracked bars' icons have a frame of their own, so their rounded corners are cut to the icon instead of being stretched over the whole row.
-
 2.24.4: Cooldown panes: the outlines take the buff widget frames' silver, bright at the top and darker towards the bottom; the main block has a silver line between its icons and its health bar, in a pixel left for it.
-
 2.24.3: Cooldown panes: subtler corners, a 2 px radius instead of 3 (outline and masks).
-
 2.24.2: Cooldown panes: the outline is drawn above the icons and bars (they used to cover it), and the icons and bars are cut to the same rounded outer corners with small masks (Media/RoundIcon_*, RoundBar_*), only where the shape has an outer corner. The drag box while unlocked is exactly the pane's visible edge (it had padding, and ignored icon rows wider than the bars), and snapping lines up the pane's left edge with the grid.
-
 2.24.1: Cooldown panes: the health, power, form, cast and tracked bars (and their dark tracks) carry the nameplates' gradient, light at the top and dark at the bottom. Snap to grid: while panes are unlocked a faint grid shows (brighter lines through the middle of the screen); a dropped pane, cooldown or buff widget, snaps to it. Grid size and an on/off switch are on the Cooldowns tab.
-
 2.24.0: Cooldown panes: icons are a fixed size you choose (no longer stretched to fill the width), grown from the centre line; the cast bar runs along the bottom of the main block, below any form bar, only while casting; a thin white outline follows each pane's shape with its outer corners rounded; the resource frame sits on the icon's own edge with a 75% black track.
-
 2.23.1: Lightning Shield is left out of the Tracked buffs pane while its charges show on the nameplate (as the only tracked buff it filled the pane's whole width).
-
 2.23.0: Cooldowns: our own panes for Blizzard's Cooldown Manager, on a new Cooldowns tab. You track spells in Blizzard's Cooldown Manager; its panes are made invisible and ours show them: a main block (the cast bar on top only while casting, the Essential cooldowns, health and power with the percentage left and the value right, and a Druid form's power below), plus Tracked buffs, Utility, Items (on-use trinkets) and Tracked bars panes. Icons mirror the game's cooldowns and stack or charge counts (hidden ones too), turn red out of range, grey with a thin frame in the resource's colour filling clockwise as you build up to the cost, and inactive tracked buffs stay in place, dimmed. Icons per row is a cap: rows spread evenly, sized to fill the pane's width, the shorter rows on top for the block and tracked buffs and at the bottom for Utility and Items; the outline follows the shape. Blizzard's personal resource display is switched off while the block shows. `/skt cddebug` prints what they show.
-
 2.22.0: Lightning Shield pips read from Blizzard's Cooldown Manager: with Lightning Shield among its Tracked Buffs, its icon's copy of the aura (refreshed by the game in combat) says whether the shield is up, and its charge count, hidden in combat, goes straight to the pips. That icon is made invisible (a setting in the Totem timers part). Without it, the hit counting from 2.21.8 is used. `/skt totemdebug` shows which.
-
 2.21.8: Lightning Shield pips count down in combat from the hits you take: in combat the game sends addons no aura changes and refuses to look the shield up, but it does say when you are hit. Each physical hit (wounded, blocked or absorbed) spends a charge, at most one every few seconds (a ball can only fire that often): the wait starts at 3 s and is learned after each fight by checking the real count against the hits taken. `/skt totemdebug` shows the wait and logs the hits.
-
 2.21.7: Lightning Shield pips in combat: the shield's own aura is now asked for by the id it had out of combat, and its (hidden) charge count goes straight to the pips; `/skt totemdebug` also lists the last few aura changes the game reported and whether their ids could be read.
-
 2.21.6: Lightning Shield pips in combat: the game answers "not on you" for the shield in combat even while it is up, which hid the pips; that answer is now only believed out of combat, the pips go when the shield's aura is removed, each change to the shield's aura takes a charge whenever the real count is hidden, and a shield recast mid-fight is matched to your cast.
-
 2.21.5: Lightning Shield pips show only in combat and only while the shield is up (no dark outlines out of combat or with the shield gone). This client shows the shield without a charge count, so charges are now counted: three on casting it, one less each time the game reports a change to the shield's aura (a charge used), hidden when it is removed; a client that does show counts uses those. `/skt totemdebug` reports which it sees.
-
 2.21.4: Lightning Shield charge bars now drop as charges are used in combat: the shield is found by its spell id, each bar is a tiny status bar fed the charge count (the game's bars can show it even while it is hidden from addons), and the count is read from whichever field the client fills (stacks or charges). `/skt totemdebug` prints what the client reports.
-
 2.21.3: Shaman: Lightning Shield charges on the target's nameplate, three short blue bars in the gap between the totem timers and the health bar, one per charge, going dark from the top as charges are used (all dark while the shield is down); shown even with no totems down, can be switched off in the Totem timers part. Widgets tab: a switch to leave your class buff out of the middle (kept per class), for Lightning Shield, which runs out by its charges rather than by time.
-
 2.21.2: buff widgets now clear in combat when you buff someone. The game hides auras from addons in combat, so the panes used to keep what they last knew until combat ended; now they remember each person's buffs and your own casts update them (Mark of the Wild on a party member, Thorns on yourself, Gift of the Wild on everyone). Out of combat the real auras win again.
-
 2.21.1: totem timers show only the totems you have down, laid out by how many: one on the bar's centre line, two either side of it, three as one on the line with one above and one below, four as the chevron (no more dark empty squares).
-
 2.21.0: Shaman class sets: Enhancement, Elemental and Restoration (picked by the talent tree with the most points), each with its own icon slots either side of the level box, and the new totem timers at the bar's left end: Earth, Fire, Water, Air from top to bottom in a chevron (the top and bottom boxes end at the bar's left end, the middle two half a box further out), each the totem you have down with a dark radial countdown; an element with no totem is a dark square, and they hide with no totems down.
-
 2.20.9: the swing strip is pulled in at both ends so its white outline lines up with where the health bar's rounded corners meet its flat top (it used to overhang the bar's ends).
-
 2.20.8: swing timer: the thin white outline now goes round the whole strip (melee and ranged), and the marker is a tall faceted diamond (8 x 18 on the default strip, Media/SwingDiamond.tga) lit from the top left so its centre looks raised; drawn smooth and free of the pixel grid so it glides along.
-
 2.20.7: a very thin (1 px) white outline round the red section of the ranged swing timer, just outside it so the red keeps its height; the pip still passes over it.
-
 2.20.6: the red stand-still section of the ranged swing timer has a gradient: full red at its right edge, darkening towards the left end.
-
 2.20.5: the Hunter crescent's black outline is a little thicker (about 1.6 px on screen), grown outward: it is now drawn below the silver line, so it never covers it (the two were on the same draw level, so the game could draw the black on top).
-
 2.20.4: thinner black outline round the Hunter range crescent on SKTools nameplates (Media/ArcCrescentEdge.tga redrawn at about half the width: roughly 1.2 px on screen at the default size instead of 2.5).
-
 2.20.3: the flight path / vehicle exit button no longer disappears when Action Bar 1 is set to show on mouseover. It sits inside bar 1's frame, so it faded with it; it now ignores the bar's opacity (or, on a client that can't do that, bar 1 stays shown while the button is up).
-
 2.20.2: each buff widget icon sits in its own polished silver frame with slightly rounded corners (Media/BuffFrame.tga), spaced so the frames never touch; the tank shield sits on top of the frame.
-
 2.20.1: fixed dragging the unlocked buff panes: the twice-a-second refresh put a pane back at its saved place mid-drag, so it kept jumping back to the centre. The place is now saved as the pane's centre, so it stays centred where you put it when its size changes.
-
 2.20.0: buff widgets, on a new Widgets tab. Personal buffs: your class buff (Mark of the Wild, Fortitude, Arcane Intellect, a Blessing, Battle Shout...) in the middle, lit while you or anyone in range in your group is missing it, and up to two chosen buffs either side, lit while you are missing them or, for buffs that can go on others like Thorns, while your tank is (a small tank shield on the icon). Missing class buffs: the class buffs your group members could give you that you don't have; hover to see who can cast each. Both show only what is missing, grown out from the centre, and can be unlocked to move and resize. Rebirth moved here from the nameplate icons. `/skt buffdebug` prints what they see.
-
 2.19.6: the right side's skill icons have their own size: drag the white handle on their outer (bottom-right) corner in the Nameplates editor, or use the Icon size slider on the Right icons panel. Until changed it matches the left side; the right big icon grows with it.
-
 2.19.5: fixed a plate layout error from 2.18.5: removing the health value also removed the text size the level number and cast timer use, so setting up each plate stopped partway. Everything laid out after that point was skipped: the swing timer strip, the quest kill/loot counters, the quest-item icon's place and the cast bar's size.
-
 2.19.4: the target plate is found by comparing plate frames (the game's target plate against ours) instead of asking UnitIsUnit, whose answer can be kept secret in combat; that read as "not the target", so in a fight the swing timer, the GCD meter and the target's size and border could all go missing.
-
 2.19.3: removed the combat-log backup for the swing timer: registering for the combat log is a protected action in this client and brought up an "action blocked" warning. The swing timer runs on PLAYER_SWING (read in either order), with Auto Shot as a backup for Hunters.
-
 2.19.2: swing timer fixes. PLAYER_SWING's values are read in either order, or as the swing type alone (the length then comes from your weapon speed); before, any other order than "length, type" was dropped and the timer never moved. Backups if the event never comes: your own white hits and misses in the combat log (where the game lets addons read it) start the melee timer, and Auto Shot going off starts the ranged one. `/skt platesdebug` reports what the swing timer last heard.
-
 2.19.1: fixed elite and rare mobs showing two dragons: the game's own elite marker is now hidden while SKTools' dragon shows, and comes back if you switch ours off. (Built on 2.19.0, so it keeps everything since 2.18.2.)
-
 2.19.0: **Button box.** The box that opens from the bee now holds the bee as one of its buttons: the bee takes the corner of the grid nearest the screen's edge (top right with the minimap top right) and the box opens around it, every button the bee's size (31 px). The bee faces left while the box is open and right again when it shuts. A free-standing (detached) box is as before, sized by its setting.
-
 2.18.5: the health value is gone; the bar shows the percentage only, on its centre line at the right end, one size under the name (10 at the default 11).
-
 2.18.4: in Berry Mode the aggro flash is white: the whole bar flashes bright white and its frame flashes thick white with it, three times (0.15 s up, 0.15 s down), since a red flash does not show on a red bar. Outside Berry Mode the flash is as before.
-
 2.18.3: the health readout (% above, value below) stands either side of the bar's centre line, sized so the two lines keep clear of the bar's border and the white target border (9 on the 28 px bar; never larger than one less than the name).
-
 2.18.2: in Berry Mode, neutral mobs keep their yellow-beige until they turn on someone (in combat, or you on their threat list), then go red; back to beige when they leave combat.
-
 2.18.1: a rare elite shows the gold icon in front of a bigger silver one that frames it (elites: gold; rares: silver).
-
 2.18.0: **Elite dragon by the name.** Elite and rare mobs get the game's elite dragon left of their name, which moves right to make room: gold for elites and bosses, silver for rares and rare elites. Where the game has no such picture, a small winged crest of our own stands in (`Media/EliteGold.tga`, `EliteSilver.tga`). It can be switched off on the Level box panel of the Nameplates tab.
-
 2.17.1: in Berry Mode, a mob someone else has tagged stays grey, as it does outside Berry Mode.
-
 2.17.0: **New defaults and tab order.** Berry Mode leaves enemy players in their class colour (only NPCs turn red). Every skill icon slot in every class set starts empty: choose them in the Nameplates editor. Settings saved before this keep the icons they showed (written down once, on the first login). The mouseover action bars start with every bar unticked as well as the switch off. The Druid energy bar on the Personal Resource Bars tab starts off. Tabs now run: Button Box, Nameplates, Action Bar, Personal Resource Bars, Profession DB, Profiles.
-
 2.16.1: the XP bar and status bar 2 (reputation, honor...) join the mouseover list on the Action Bar tab, each with its own tick box. (The status bar width sliders tried briefly are gone.)
-
 2.15.0: **Action bars on mouseover.** On the Action Bar tab: a switch that hides your action bars until you hover over them, and a tick box per bar (Action Bars 1-8, stance bar, pet bar) to choose which ones. A bar fades in while the mouse is over it and stays a moment after, so you can move between bars. All bars show while you drag a spell or item, in Edit Mode, and while a spell flyout is open. Only the bars' opacity changes, so buttons and key bindings keep working while faded, in combat too. Blizzard's own bars only.
-
 2.14.3: the level number is back to its 2.14.0 look (plain outlined, normal size, no white ring), in colours a little brighter than the game's: red 1/0.2/0.2, orange 1/0.58/0.3, yellow 1/0.9/0.15, green 0.35/0.88/0.35, white for no experience.
-
 2.14.2: the white ring round the level number is half a pixel wide (was one).
-
 2.14.1: the level number is bigger (about half the box's height), in brighter colours, with a thin white ring inside its black border (layered copies of the number, as the game only draws black outlines). The GCD meter no longer depends on the game's "global cooldown" spell: if that gives no answer, it reads the cooldown of the spell you just cast, and failing that guesses (1 s for energy users, else 1.5 s shortened by haste). `/skt platesdebug` says where the GCD came from.
-
 2.14.0: **Level box.** The crossed swords are gone and the level number is centred. It is coloured the way the game does it, by how far the mob is from your level: red 5 or more above you (and ??), orange 3-4 above, yellow within 2, green lower while it still gives experience, and white once it gives none (where the game shows grey). **GCD meter:** while your global cooldown runs, a white line rises through your target's level box from the bottom to the top, with soft steam trailing under it (two drifting layers, `Media/GcdSteam1.tga` and `GcdSteam2.tga`), hidden between GCDs. When the game keeps cooldown numbers from addons in combat, its own timer drives the line. Both can be switched off on the Level box panel of the Nameplates tab; `/skt platesdebug` reports the meter.
-
 2.13.2: Rebirth in an icon slot only lights while someone in your party or raid lies dead (not a released ghost) and you carry its seed (the Classic seed for your rank; for a rank Forever numbers differently, the game's own usable check decides). `/skt icondebug` says who is dead and how many seeds you have.
-
 2.13.1: the skill list now opens above the sample (it was drawn behind it), and a click that twitches a pixel or two still counts as a click; it takes 3 px of movement to start a drag.
-
 2.13.0: **Choose your skill icons.** Each class set (Cat Form, Bear Form, Hunter) now has three stacked icons and a big one on each side of the plate: left of the combo points or crescent as before, and a mirror image to the right of the level box (skills only). In the Nameplates editor, click any icon on the sample to pick its skill from your spell book, or empty it; each set keeps its own choices. On the plates, two filled slots sit where the two-icon stack always did and one sits on the centre line; in the editor every slot is shown and the big icons stand beside their stacks. The defaults are the old layout (Claw / Shred / Bite; Maul / Swipe / Primal Bite; Raptor Strike / Mongoose Bite), with the right side empty. A chosen skill lights when it is usable, in range and off cooldown. The quest-item icon moved above the bar's right end, its bottom level with the debuff row.
-
 2.12.2: a plate that appears shows our bar on its first frame. It used to wait up to half a second for the plate's size to settle, and the game removes and re-adds a plate each time a mob crosses the edge of the screen; on a moving mob that wait ran in full every time, so the bar lagged behind (Questie's icon on the same plate showed at once).
-
 2.12.1: `/skt platelist` lists every nameplate the game has right now (ours or not), what is showing on each, including other addons' frames such as Questie's icon, and the last ten plates added or removed.
-
 2.12.0: **Late nameplates.** An enemy whose plate appeared before the game knew it was hostile (often the first time you meet a mob in an area) was left without our bar until something else woke it, typically action targeting picking it. Plates are now looked at again five times a second and on every soft-target change, and one picked up late shows at once. Setting up a new bar can no longer stop halfway and leave it unshown. `/skt platesdebug` reports how many plates were picked up late and any setup step that failed.
-
 2.11.2: Primal Bite's icon is looked up by its spell id (407995) before it is learned, and its stand-in is the Cannibalize icon the wiki lists for it, so the sample no longer shows Ferocious Bite.
-
 2.11.1: the editor's sample shows each skill's real icon from the game (so Primal Bite is no longer the old Mangle icon). The stand-in used before the skill is learned is now the Ferocious Bite icon.
-
 2.11.0: **Class and subclass drop-downs in the Nameplates editor.** The drop-down beside the top strip now lists classes only (My class, Druid, Rogue, Hunter). A second drop-down in the top left corner of the sample plate picks the subclass: for a Druid, Cat Form or Bear Form, so the sample can show Maul, Swipe and the Primal Bite icon. It only appears for a class with more than one set. Saves from before (which held a set's name) still work.
-
 2.10.0: **Druid Bear Form.** The ready icons become Maul (bottom) and Swipe (top), with Primal Bite as the big icon laid over both, like Bite in Cat Form, shown when it is usable, in range and off cooldown. The combo arc counts Growl's 8 s cooldown: all five red dots while it is ready, the top one goes at 7 s left and one more each second, none from 3 s; during the last three seconds the inner three dots carry a small white dot each, counting 3, 2, 1. Driven by the game's own cooldown timer through step curves, so it works while cooldown numbers are hidden in combat. Role detection scaffold (`ns.ClassSets.Role()`): most talent points in Restoration or Balance, or any in Thick Hide, mark the other Druid roles; their sets are still to come, and the Feral set stands in for them meanwhile.
-
 2.9.0: new defaults taken from a tuned setup: plates at 80%, dark swing strip at 80% opacity, crescent 34 px nudged 3 left, ready icons 19 px (not matched to the level box) with a 2 px gap, combo points 4 px left, quest-starter icon 46 px on Blizzard plates, button box 3 per row. Existing saved settings are untouched; Reset buttons land on these.
-
 2.8.0: the ready icons are per class. Druid in Cat Form: Claw (bottom) and Shred (top), with the Bite/Shifting Power finisher. Hunter: Raptor Strike (bottom) and Mongoose Bite (top), left of the range crescent; an icon shows when the game says the skill is usable, the target is in its range and it is off cooldown. Other classes are added in `STACKS` in `Modules/Nameplate/Feral.lua`.
-
 2.7.0: **swing timer** on your target's plate: a thin strip above the health bar (bar width only, under the debuffs) with a pip that travels with each swing. Melee runs left to right; ranged runs right to left, with the last 0.5 s in red at the left end. Driven by WoW Forever's own `PLAYER_SWING` event. Settings: click the strip on the sample plate.
-
 2.6.0: the Nameplate and Plates tabs are one tab, **Nameplates**, built around a sample plate. Click a part (health bar, level box, cast bar, debuffs, quest marks, combo points, Claw/Shred icons, Bite icon, range crescent) to see only that part's settings. Drag a part to move it; drag the white square on its corner to resize it. The **Class set** drop-down picks which class's extras are on the sample: Druid (Feral), Rogue or Hunter. In the game each character shows its own class's set. New sets are added with `ns.ClassSets.Register` in `Modules/Nameplate/Designer.lua`. **Berry Mode** (2.5.0) makes every enemy bar red; the aggro flash still plays.
-
 2.4.1: two plate sizes, normal and your target (120%, white frame). Plates that are neither your target nor the action-targeting (soft) target are 70% opaque (Other plates opacity); the soft target is solid.
-
 2.3.0: plates default to 50% overall size, and the level box reaches back under the bar so the bar sits on top of it (the white target frame is on the bar only; the box grows with the bar when you target).
-
 2.2.0: plates are drawn at 75% overall (Overall size slider), the level box joins the bar, neutral enemies are a soft yellow-beige, and combo points appear when combat starts (Only in combat, in the Combo options).
-
 Plates, the red aggro bar, the debuff row and the combo/crescent/feral overlays on plates only apply to enemies. Friendly players and NPCs keep Blizzard's plate (2.1.1).
-
 Aggro and debuffs (2.1.0):
 - The bar turns red while the mob has you as its target, and flashes three times when it gets on you.
 - Your own debuffs sit above the bar, left-aligned. They blink during their last three seconds; auras with no end never blink.
 - Blizzard's crowd-control icon sits over the right end of the cast bar, whether or not the mob is casting. Blizzard's own buff and debuff rows are hidden (switchable).
-

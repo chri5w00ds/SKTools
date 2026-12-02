@@ -203,6 +203,14 @@ local function BuildResources(panel)
     end
     W.Note(panel, "Click a colour to change it. The swatch previews the gradient and cylinder shading set on the left.",
         RX, -34 - #RES * 28 - 6, CW)
+    W.Header(panel, "Swing timer", RX, -300, CW)
+    local st = panel:Add(W.Check(panel, "Swing timer along the top line",
+        function() return C() and C().SwingTopOn() end,
+        function(v) if C() then C().SetSwingTopOn(v) end end, CW), RX, -326)
+    st.tooltip = "A diamond runs along the bars' top line with your swing: left to right in melee, right to "
+        .. "left for ranged. For ranged, a thin white arrow points up at where the last half second starts "
+        .. "(stand still from there for the shot). The same timing as the swing timer on your target's nameplate. "
+        .. "Berry Mode keeps its own on / off for this (off until you turn it on)."
 end
 
 local function Build(panel)

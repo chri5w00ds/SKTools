@@ -521,8 +521,9 @@ local DEBUG = {
     cd = function(out) if ns.Cooldowns and ns.Cooldowns.Debug then ns.Cooldowns.Debug(out) end end,
     box = function(out) if ns.ButtonBox and ns.ButtonBox.Probe then ns.ButtonBox.Probe(out) end end,
     daynight = function(out) if ns.ButtonBox and ns.ButtonBox.DayNightDebug then ns.ButtonBox.DayNightDebug(out) end end,
+    tracker = function(out) if ns.QuestTracker and ns.QuestTracker.Debug then ns.QuestTracker.Debug(out) end end,
 }
-local DEBUG_LIST = "plates | platelist | icons | buffs | totems | cd | box | daynight"
+local DEBUG_LIST = "plates | platelist | icons | buffs | totems | cd | box | daynight | tracker"
 
 local function Help()
     ns.Print("version " .. tostring(ns.version) .. " - commands:")

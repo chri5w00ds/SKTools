@@ -70,6 +70,8 @@ ns.CDM_DEFAULTS = {
     grid         = 8,
     hideBlizzard = true,      -- Blizzard's Cooldown Manager panes invisible (they keep updating: ours read them)
     replacePRD   = true,      -- Blizzard's personal resource display off while the block shows health and power
+    swingTop     = true,      -- swing timer along the block's top line
+    swingTopBerry = false,    -- (Berry Mode keeps its own on / off for it, off until turned on)
     hideCastBar  = true,      -- Blizzard's own cast bar off while ours shows
     unlocked     = false,
     -- x, y: from the middle of the screen to each pane's fixed edge: the bottom of the Essential icons
@@ -373,6 +375,7 @@ local function Ring(p, x, y, w, h, total, white)
         s:SetSize(t, math.max(0, H - 2 * C))
         s:SetPoint("TOPLEFT", p, "TOP", ex, -(Y0 + C))
     end
+    r.geo = { X0 = X0, Y0 = Y0, W = W, C = C, t = t, SX = SX }
     return r
 end
 -- rings for a stack of rows ({ w, h, y } each, centred): one per run of equal-width rows
@@ -1567,6 +1570,106 @@ local function CostPrediction(bar, ptype)
     c:Show()
 end
 
+----------------------------------------------------------------------
+-- Swing timer along the block's top line: the nameplate swing timer's diamond runs along it, left to
+-- right for melee, right to left for ranged. For ranged, a thin white arrow inside the top of the
+-- health bar points up at the line where the last half second starts (stand still from there for the
+-- shot). The timing is the nameplate timer's own (ns.Plates.SwingNow), so the two always agree.
+-- Berry Mode keeps its own on / off (off until turned on).
+----------------------------------------------------------------------
+
+local function SwingTopOn()
+    if not db then return false end
+    if ns.BerryMode and ns.BerryMode() then return db.swingTopBerry == true end
+    return db.swingTop ~= false
+end
+
+local ARROW_HEAD = 3              -- the arrow head's steps, in pixels each side
+
+local function SwingFrame(p)
+    local sf = p.swingF
+    if sf then return sf end
+    sf = CreateFrame("Frame", nil, p.over)
+    sf:SetAllPoints(p.over)
+    sf:SetFrameLevel(p.over:GetFrameLevel() + 2)
+    -- the arrow: a one-pixel shaft and a head of one-pixel steps, so it stays sharp at any size
+    sf.arrow = {}
+    for i = 1, 1 + 2 * ARROW_HEAD do
+        local t = sf:CreateTexture(nil, "OVERLAY", nil, 6)
+        t:SetColorTexture(1, 1, 1, 1)
+        sf.arrow[i] = t
+    end
+    sf.pip = sf:CreateTexture(nil, "OVERLAY", nil, 7)
+    pcall(sf.pip.SetTexture, sf.pip, ns.MEDIA .. "SwingDiamond", nil, nil, "TRILINEAR")
+    if not sf.pip.GetTexture or sf.pip:GetTexture() == nil then sf.pip:SetTexture(ns.MEDIA .. "SwingDiamond") end
+    if sf.pip.SetSnapToPixelGrid then pcall(sf.pip.SetSnapToPixelGrid, sf.pip, false) end
+    if sf.pip.SetTexelSnappingBias then pcall(sf.pip.SetTexelSnappingBias, sf.pip, 0) end
+    local function ArrowShown(v) for _, t in ipairs(sf.arrow) do t:SetShown(v) end end
+    sf:SetScript("OnUpdate", function(self)
+        local g = self.geo
+        local SN = ns.Plates and ns.Plates.SwingNow
+        local what, at, red
+        if g and SN then
+            local ok, a1, a2, a3 = pcall(SN)
+            if ok then what, at, red = a1, a2, a3 end
+        end
+        if not what then self.pip:Hide(); ArrowShown(false); self.state = "nothing to show"; return end
+        local L = g.W - 2 * g.C                       -- the straight part of the line
+        if what == "ranged" and (red or 0) > 0 then
+            -- the arrow's tip touches the line from below, at the start of the last half second
+            local t = g.t
+            local x = (g.SX and g.SX(g.X0 + g.C + L * red)) or (g.X0 + g.C + L * red)
+            local tipY = g.Y0 + t                     -- the first row under the line
+            local A = self.arrow
+            A[1]:ClearAllPoints(); A[1]:SetSize(t, math.max(t, self.shaft or 8 * t))
+            A[1]:SetPoint("TOPLEFT", p, "TOP", x, -tipY)
+            for k = 1, ARROW_HEAD do
+                for side = 0, 1 do
+                    local tx = A[1 + 2 * (k - 1) + side + 1]
+                    tx:ClearAllPoints(); tx:SetSize(t, t)
+                    tx:SetPoint("TOPLEFT", p, "TOP", x + (side == 0 and -k or k) * t, -(tipY + k * t))
+                end
+            end
+            ArrowShown(true)
+            self.arrowX = x
+        else
+            ArrowShown(false)
+        end
+        self.pip:ClearAllPoints()
+        self.pip:SetPoint("CENTER", p, "TOP", g.X0 + g.C + L * at, -(g.Y0 + g.t / 2))
+        self.pip:Show()
+        self.state, self.at = what, at
+    end)
+    p.swingF = sf
+    return sf
+end
+
+-- after the ring is drawn: the swing frame placed on its top line (or put away). hh: the health bar's height
+local function SwingTop(p, r, hh)
+    local on = SwingTopOn() and r and r.geo
+    if not on then
+        if p.swingF then p.swingF:Hide(); p.swingF.geo = nil end
+        state.swingTop = SwingTopOn() and "waiting for the bars" or "off"
+        return
+    end
+    local g = r.geo
+    local sf = SwingFrame(p)
+    sf.geo = g
+    -- the arrow's shaft: about two thirds of the health bar, in whole pixels
+    sf.shaft = math.max(4, math.floor((hh or 16) * 2 / 3 / g.t + 0.5)) * g.t
+    -- the size the nameplate's diamond is on your target at 80% overall size (UIParent units, made the pane's)
+    local pw, ph = 4 * g.t, 9 * g.t
+    if ns.Plates and ns.Plates.SwingPipSize then
+        local okS, w0, h0 = pcall(ns.Plates.SwingPipSize, 0.8)
+        local ue = UIParent and UIParent:GetEffectiveScale() or 1
+        local pe = p:GetEffectiveScale() or 1
+        if okS and type(w0) == "number" and pe > 0 then pw, ph = w0 * ue / pe, h0 * ue / pe end
+    end
+    sf.pip:SetSize(pw, ph)
+    sf:Show()
+    state.swingTop = "on"
+end
+
 local function DrawBlock()
     local p = panes.block or MakePane("block", "Cooldowns: health, power, cast bar")
     local s = Settings("block")
@@ -1656,7 +1759,7 @@ local function DrawBlock()
         end
         -- placed by its top: the bars grow down
         Place(p, s, w, y, "top")
-        Ring(p, -w / 2, 0, w, y, y)
+        SwingTop(p, Ring(p, -w / 2, 0, w, y, y), p.health:GetHeight())
         p.lines:Trim(); p.rings:Trim()              -- leftovers from a taller layout go
     end
     p:Show()
@@ -1822,6 +1925,12 @@ end)
 
 ns.Cooldowns = {
     Settings = function() return db end,
+    SwingTopOn = function() return SwingTopOn() end,
+    SetSwingTopOn = function(v)
+        if not db then return end
+        if ns.BerryMode and ns.BerryMode() then db.swingTopBerry = v and true or false else db.swingTop = v and true or false end
+        layoutGen = layoutGen + 1; Update()
+    end,
     Refresh = function() layoutGen = layoutGen + 1; Update() end,
     On = function() return On() end,
     ResColor = ResColor,
@@ -1847,6 +1956,11 @@ ns.Cooldowns = {
     Debug = function(print)
         print(("cooldown panes: %s; Blizzard's Cooldown Manager %s"):format((On() and "on" or "off") .. (ns.BerryMode() and " (Berry Mode)" or ""), state.blizzard))
         print(("  layouts built so far: %d (only when something changes)"):format(state.layouts or 0))
+        do
+            local sf = panes.block and panes.block.swingF
+            print(("  swing timer on the bars: %s; now: %s"):format(tostring(state.swingTop or "-"),
+                sf and sf:IsShown() and (tostring(sf.state) .. (sf.at and (" at %.2f"):format(sf.at) or "")) or "-"))
+        end
         for _, k in ipairs({ "block", "essential", "buffs", "utility", "items", "gear", "bars" }) do
             print(("  %s: %s"):format(k, state.panes[k] or "-"))
         end

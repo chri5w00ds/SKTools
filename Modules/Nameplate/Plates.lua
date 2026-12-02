@@ -1493,6 +1493,25 @@ local function SwingKind()
     return swingKind
 end
 
+-- where the swing is now, for any strip that shows it (the target's plate here, the resource bars in
+-- Cooldowns\Panes.lua): nil when nothing should show (out of combat, and no swing in the last moments);
+-- else the kind ("ranged" or "melee"), the pip's place from the left end (0..1; ranged runs right to
+-- left) and the red end's share of the strip (ranged only, else 0)
+local function SwingNow()
+    local kind = SwingKind()
+    local s = swings[kind]
+    local now = GetTime()
+    local inCombat = _G.UnitAffectingCombat and Plain(UnitAffectingCombat("player")) == true
+    if not inCombat and not (s.start and now - s.start < s.dur + 1.5) then return nil end
+    local dur = s.dur or SwingLength(nil, kind)
+    local p = 1                                   -- no swing running: the pip rests at the end
+    if s.start then p = math.min(1, math.max(0, (now - s.start) / dur)) end
+    if kind == SWING_RANGED then
+        return "ranged", 1 - p, math.min(1, ((db and db.swingWindow) or 0.5) / dur)
+    end
+    return "melee", p, 0
+end
+
 local function Swing(pl)
     local sw = pl.swing
     if not sw then return end
@@ -1500,19 +1519,13 @@ local function Swing(pl)
         if sw:IsShown() then sw:Hide() end
         return
     end
-    local kind = SwingKind()
-    local s = swings[kind]
-    local now = GetTime()
-    local inCombat = _G.UnitAffectingCombat and Plain(UnitAffectingCombat("player")) == true
-    if not inCombat and not (s.start and now - s.start < s.dur + 1.5) then sw:Hide(); return end
+    local what, p, red = SwingNow()
+    if not what then sw:Hide(); return end
+    local kind = what == "ranged" and SWING_RANGED or SWING_MAIN
     local w = db.width - 2 * SwingInset(db.width)
-    local dur = s.dur or SwingLength(nil, kind)
-    local p = 1                                   -- no swing running: the pip rests at the end
-    if s.start then p = math.min(1, math.max(0, (now - s.start) / dur)) end
     if kind == SWING_RANGED then
-        sw.red:SetWidth(math.max(1, w * math.min(1, (db.swingWindow or 0.5) / dur)))
+        sw.red:SetWidth(math.max(1, w * red))
         sw.red:Show()
-        p = 1 - p                                 -- right to left
     else
         sw.red:Hide()
     end
@@ -2015,6 +2028,15 @@ local function List(print)
 end
 
 ns.Plates = {
+    SwingNow = function() return SwingNow() end,
+    SwingColors = function() return (db and db.swingRed) or { 0.88, 0.15, 0.12 } end,
+    -- the diamond's size on your target's plate at a given overall size, in UIParent's units (the plate
+    -- frame is UIParent's scale times the target and overall sizes)
+    SwingPipSize = function(overall)
+        local sh = (db and db.swingHeight) or 4
+        local k = ((db and db.targetScale) or 1.2) * (overall or (db and db.scale) or 1)
+        return sh * 2 * k, sh * 4.5 * k
+    end,
     List = List,
     SwingState = function() return swingLog end,
     ReadoutSize = function(h, fs) return ReadoutSize(h, fs) end,
