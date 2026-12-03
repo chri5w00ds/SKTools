@@ -27,52 +27,18 @@ ns.BOX_DEFAULTS = {
     fill        = "wide",       -- "wide": count icons per row; "tall": count icons per column
     count       = 3,
     autoClose   = false,        -- attached: close when the mouse leaves
-    free        = false,        -- the bee button has been released from the minimap and sits where you dragged it
-    togglePoint = nil,          -- { point, relPoint, x, y } on UIParent, while released
     order       = {},           -- manual order: button names
     skip        = {},           -- button name -> true: stays on the minimap
-    -- what each click on the bee does: [modifiers .. mouse button] = action (see CLICK_ACTIONS)
-    clicks      = {
-        ["LeftButton"]        = "box",
-        ["RightButton"]       = "buttonsTab",
-        ["SHIFT-LeftButton"]  = "release",
-        ["SHIFT-RightButton"] = "reset",
-    },
 }
 
--- the clicks that can be bound: every mix of Shift, Ctrl and Alt with the left and the right button
-ns.BEE_MODIFIERS = {
-    { key = "",               text = "Click" },
-    { key = "SHIFT-",         text = "Shift" },
-    { key = "CTRL-",          text = "Ctrl" },
-    { key = "ALT-",           text = "Alt" },
-    { key = "CTRL-SHIFT-",    text = "Ctrl+Shift" },
-    { key = "ALT-SHIFT-",     text = "Alt+Shift" },
-    { key = "ALT-CTRL-",      text = "Ctrl+Alt" },
-    { key = "ALT-CTRL-SHIFT-", text = "Ctrl+Alt+Shift" },
-}
-
--- what a click can do
-local function OpenTab(key) return function() ns.OpenSettings(key) end end
-ns.BEE_ACTIONS = {
-    { value = "none",       text = "Nothing" },
-    { value = "box",        text = "Open / close the box" },
-    { value = "release",    text = "Release it to drag anywhere" },
-    { value = "reset",      text = "Put it back on the minimap" },
-    { value = "settings",   text = "SKTools settings" },
-    { value = "buttonsTab", text = "Button Box settings" },
-    { value = "nameplate",  text = "Nameplate settings" },
-    { value = "cooldowns",  text = "Cooldowns settings" },
-    { value = "widgets",    text = "Widgets settings" },
-    { value = "action",     text = "Mouseover settings" },
-    { value = "dbTab",      text = "Profession DB settings" },
-    { value = "profiles",   text = "Profiles" },
-    { value = "dbWindow",   text = "Profession DB window" },
-    { value = "bars",       text = "Hide / show action bars" },
-    { value = "cdm",        text = "Blizzard's Cooldown Manager" },
-    { value = "unlock",     text = "Unlock / lock the panes and tracker" },
-    { value = "berry",      text = "Berry Mode on / off" },
-    { value = "reload",     text = "Reload the UI" },
+-- the bee's clicks: left and right, each also with Shift and with Ctrl (fixed, in this order)
+ns.BEE_CLICKS = {
+    { key = "LeftButton",        click = "Left-click",        action = "box",     text = "Bee Button Box" },
+    { key = "RightButton",       click = "Right-click",       action = "settings", text = "SKTools Settings" },
+    { key = "SHIFT-LeftButton",  click = "Shift+left-click",  action = "bars",    text = "Toggle Mouseover" },
+    { key = "SHIFT-RightButton", click = "Shift+right-click", action = "widgets", text = "Toggle Widgets" },
+    { key = "CTRL-LeftButton",   click = "Ctrl+left-click",   action = "cdm",     text = "Cooldown Manager" },
+    { key = "CTRL-RightButton",  click = "Ctrl+right-click",  action = "unlock",  text = "Unlock UI" },
 }
 
 local GAP, PAD = 4, 6
@@ -366,35 +332,11 @@ end
 -- Where the box is
 ----------------------------------------------------------------------
 
--- the button never goes away: anchored to the left-most centre of the minimap,
--- or, once released with Shift+left-click, wherever it was dragged to
+-- the button never goes away and never moves: centred on the minimap's left edge
 local function PlaceToggle()
     if not toggle then return end
     toggle:ClearAllPoints()
-    local tp = db.free and db.togglePoint
-    if tp then
-        toggle:SetPoint(tp[1] or "CENTER", UIParent, tp[2] or "CENTER", tp[3] or 0, tp[4] or 0)
-    else
-        toggle:SetPoint("CENTER", Minimap or UIParent, Minimap and "LEFT" or "CENTER", 0, 0)
-    end
-end
-
-local function ReleaseToggle()
-    local cx, cy = toggle:GetCenter()
-    local s = toggle:GetEffectiveScale() / UIParent:GetEffectiveScale()
-    db.free = true
-    if cx and cy then
-        db.togglePoint = { "CENTER", "BOTTOMLEFT", math.floor(cx * s + 0.5), math.floor(cy * s + 0.5) }
-    elseif not db.togglePoint then
-        db.togglePoint = { "CENTER", "CENTER", 0, 0 }
-    end
-    PlaceToggle()
-end
-
-local function ResetToggle()
-    db.free = false
-    db.togglePoint = nil
-    PlaceToggle()
+    toggle:SetPoint("CENTER", Minimap or UIParent, Minimap and "LEFT" or "CENTER", 0, 0)
 end
 
 PlaceAttached = function()
@@ -504,10 +446,10 @@ end
 -- Frames
 ----------------------------------------------------------------------
 
-local ACTION_TEXT = {}
-for _, a in ipairs(ns.BEE_ACTIONS) do ACTION_TEXT[a.value] = a.text end
+local CLICK_ACTION = {}
+for _, c in ipairs(ns.BEE_CLICKS) do CLICK_ACTION[c.key] = c.action end
 
--- the click held now: "ALT-CTRL-SHIFT-" as held, then the mouse button
+-- the click held now: "ALT-CTRL-SHIFT-" as held, then the mouse button (only the six above do anything)
 local function ClickKey(mouse)
     local m = ""
     if IsAltKeyDown and IsAltKeyDown() then m = m .. "ALT-" end
@@ -520,18 +462,9 @@ local function ToggleTooltip(self)
     GameTooltip:SetOwner(self, "ANCHOR_LEFT")
     GameTooltip:AddLine("Minimap buttons")
     GameTooltip:AddLine((box and box.count or 0) .. " in the box", 0.7, 0.7, 0.7)
-    local clicks = db and db.clicks or {}
-    for _, mouse in ipairs({ "LeftButton", "RightButton" }) do
-        for _, m in ipairs(ns.BEE_MODIFIERS) do
-            local a = clicks[m.key .. mouse]
-            if a and a ~= "none" and ACTION_TEXT[a] then
-                local name = (m.key == "" and "" or (m.text .. "+")) .. (mouse == "LeftButton" and "left-click" or "right-click")
-                name = name:sub(1, 1):upper() .. name:sub(2)
-                GameTooltip:AddLine("|cffffffff" .. name .. "|r  " .. ACTION_TEXT[a]:lower(), 1, 0.82, 0)
-            end
-        end
+    for _, c in ipairs(ns.BEE_CLICKS) do
+        GameTooltip:AddLine("|cffffffff" .. c.click .. "|r  " .. c.text, 1, 0.82, 0)
     end
-    if db and db.free then GameTooltip:AddLine("|cffffffffDrag|r  move this button", 1, 0.82, 0) end
     GameTooltip:Show()
 end
 
@@ -560,10 +493,7 @@ local function Build()
     toggle:SetSize(31, 31)
     toggle:SetFrameStrata("HIGH")
     toggle:SetFrameLevel(20)
-    toggle:SetMovable(true)
-    toggle:SetClampedToScreen(true)
     toggle:RegisterForClicks("LeftButtonUp", "RightButtonUp")
-    toggle:RegisterForDrag("LeftButton")
     toggle:SetHighlightTexture("Interface\\Minimap\\UI-Minimap-ZoomButton-Highlight")
     local bg = toggle:CreateTexture(nil, "BACKGROUND")
     bg:SetTexture("Interface\\Minimap\\UI-Minimap-Background")
@@ -579,28 +509,10 @@ local function Build()
     border:SetSize(53, 53)
     border:SetPoint("TOPLEFT")
     toggle:SetScript("OnClick", function(self, mouse)
-        local action = (db.clicks or {})[ClickKey(mouse)] or "none"
-        ns.ButtonBox.Do(action)
+        ns.ButtonBox.Do(CLICK_ACTION[ClickKey(mouse)] or "none")
         if self.IsMouseOver and self:IsMouseOver() and GameTooltip.GetOwner and GameTooltip:GetOwner() == self then
-            ToggleTooltip(self)                     -- the tooltip follows (a released bee says "Drag")
+            ToggleTooltip(self)                     -- the tooltip follows
         end
-    end)
-    toggle:SetScript("OnDragStart", function(self)
-        if not db.free then return end              -- anchored until released with Shift+left-click
-        GameTooltip:Hide()
-        self:StartMoving()
-        self:SetScript("OnUpdate", function()
-            if box:IsShown() then PlaceAttached() end
-        end)
-    end)
-    toggle:SetScript("OnDragStop", function(self)
-        self:SetScript("OnUpdate", nil)
-        self:StopMovingOrSizing()
-        if not db.free then return end
-        local p, _, rp, x, y = self:GetPoint(1)
-        if p then db.togglePoint = { p, rp or p, x or 0, y or 0 } end
-        PlaceToggle()
-        if box:IsShown() then PlaceAttached() end
     end)
     toggle:SetScript("OnEnter", ToggleTooltip)
     toggle:SetScript("OnLeave", function() GameTooltip:Hide() end)
@@ -645,25 +557,21 @@ local function Rescan()
     if boxOpen then PlaceAttached() end
 end
 
--- what each bindable action does
+-- what each click does
 local DO = {
     none = function() end,
     box = function() ns.ButtonBox.Toggle() end,
-    release = function() ReleaseToggle() end,
-    reset = function()
-        ResetToggle()
-        if box and box:IsShown() then PlaceAttached() end
-    end,
     settings = function() if ns.ToggleSettings then ns.ToggleSettings() end end,
-    buttonsTab = OpenTab("buttons"),
-    nameplate = OpenTab("nameplate"),
-    cooldowns = OpenTab("cooldowns"),
-    widgets = OpenTab("widgets"),
-    action = OpenTab("action"),
-    dbTab = OpenTab("db"),
-    profiles = OpenTab("profiles"),
-    dbWindow = function() if SKToolsProfessionDB and SKToolsProfessionDB.Toggle then SKToolsProfessionDB:Toggle() end end,
     cdm = function() if ns.OpenCooldownManager then ns.OpenCooldownManager() end end,
+    -- all the widgets (buff panes, PvP icon) out of sight or back, their settings kept; remembered
+    widgets = function()
+        local bw = ns.Buffs and ns.Buffs.Settings and ns.Buffs.Settings()
+        if not bw then return end
+        bw.hidden = not bw.hidden or nil
+        if ns.Buffs.Refresh then ns.Buffs.Refresh() end
+        if ns.PvPIcon then ns.PvPIcon.Refresh() end
+        ns.Print(bw.hidden and "widgets hidden." or "widgets shown.")
+    end,
     -- the Action Bar tab's main switch: the bars ticked there hide until hovered, or all show
     bars = function()
         local h = ns.Hover and ns.Hover.Settings and ns.Hover.Settings()
@@ -688,11 +596,6 @@ local DO = {
         if ns.MessageLine then ns.MessageLine.Refresh() end
         ns.Print(on and "panes unlocked: drag them where you like." or "panes locked.")
     end,
-    berry = function()
-        ns.SetBerryMode(not ns.BerryMode())
-        ns.Print("Berry Mode " .. (ns.BerryMode() and "on." or "off."))
-    end,
-    reload = function() if ReloadUI then ReloadUI() end end,
 }
 
 ns.ButtonBox = {
@@ -722,10 +625,6 @@ ns.ButtonBox = {
     Toggle = function()
         boxOpen = not boxOpen
         Apply()
-    end,
-    ResetPosition = function()
-        db.free, db.togglePoint = false, nil
-        if box then PlaceToggle(); Apply() end
     end,
     Reset = function()
         local keep = { order = db.order, skip = db.skip }
@@ -788,6 +687,8 @@ f:SetScript("OnEvent", function(_, event)
         -- settings that are gone (3.28.0): gathering is always on, no detached box, no day/night map
         root.enabled, root.dayMap, root.dayMapBerry, root.detached, root.locked, root.point = nil, nil, nil, nil, nil, nil
         root.includeOwn, root.toggleAngle, root.size = nil, nil, nil
+        root.clicks = nil                                   -- 3.30.0: the bee's clicks are fixed
+        root.free, root.togglePoint = nil, nil              -- 3.30.0: the bee always sits on the minimap
         db = root
         local ok, err = pcall(Build)
         if not ok then ns.Print("|cffff5555button box error:|r " .. tostring(err)) return end

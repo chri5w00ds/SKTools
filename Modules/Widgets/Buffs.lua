@@ -670,8 +670,11 @@ function Update()
         MakePane("missing", "Missing class buffs")
     end
     -- each pane switched on or off on its own (in Berry Mode they start off, until turned on there)
-    local on = { personal = ns.FeatureOn(db), missing = ns.FeatureOn(db.missing) }
-    local why = ns.BerryMode() and "off (Berry Mode)" or "off"
+    -- hidden from the bee button (Shift+right-click): all the widgets out of sight, their settings kept;
+    -- unlocking shows them again to move
+    local hidden = db.hidden == true and not db.unlocked
+    local on = { personal = ns.FeatureOn(db) and not hidden, missing = ns.FeatureOn(db.missing) and not hidden }
+    local why = hidden and "hidden (bee button)" or (ns.BerryMode() and "off (Berry Mode)" or "off")
     local function Off(kind)
         local p = panes[kind]
         Draw(p, {}); p:Hide(); p.frame:Hide()

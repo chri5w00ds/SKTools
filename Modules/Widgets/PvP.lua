@@ -160,6 +160,10 @@ Update = function()
     if not ns.FeatureOn(db) then
         f:Hide(); state.why = "switched off"; return
     end
+    local bw = ns.Buffs and ns.Buffs.Settings and ns.Buffs.Settings()
+    if bw and bw.hidden == true and not Unlocked() then
+        f:Hide(); state.why = "hidden with the widgets (bee button)"; return
+    end
     Place()
     local unlocked = Unlocked()
     if unlocked then SetupFrame() end

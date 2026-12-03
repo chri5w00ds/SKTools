@@ -9,17 +9,8 @@ local ADDON, ns = ...
 ns.STARTER = {
     buttonBox = {
         autoClose = true,
-        clicks = {
-            ["CTRL-LeftButton"] = "cdm",
-            ["CTRL-RightButton"] = "unlock",
-            LeftButton = "box",
-            RightButton = "buttonsTab",
-            ["SHIFT-LeftButton"] = "release",
-            ["SHIFT-RightButton"] = "bars",
-        },
         count = 3,
         fill = "wide",
-        free = true,
         order = {},
         skip = {},
         sort = "alpha",

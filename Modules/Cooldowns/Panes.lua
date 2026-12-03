@@ -2205,6 +2205,8 @@ local function AutoButton(i)
     if not (ok and nb) then autoBtns[i] = false; return nil end
     nb:RegisterForClicks("AnyUp", "AnyDown")
     nb:SetAttribute("type", "macro")
+    -- the game's unit watch shows it while this unit exists: without it, it stays hidden for good
+    nb:SetAttribute("unit", "pet")
     nb:SetFrameStrata("MEDIUM")
     nb:HookScript("OnEnter", function(self)
         local f = self.icon

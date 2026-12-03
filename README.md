@@ -36,8 +36,8 @@ corner portrait.
 
 The **Button Box** tab gathers the round buttons other addons add to the minimap into one box.
 
-- The bee button sits on the minimap's left edge (Shift+left-click to release it). Left-click opens
-  the box beside it, right-click opens these settings. Every button in the box is the bee's size.
+- The bee button sits centred on the minimap's left edge and stays there. Left-click opens the box
+  beside it. Every button in the box is the bee's size.
 - **Order:** Alphabetical, or Manual, where you drag the buttons inside the box into your own
   order. A button that turns up later goes last.
 - **Layout:** "Icons wide" fills rows of N left to right; "Icons tall" fills columns of N top to
@@ -47,7 +47,16 @@ The **Button Box** tab gathers the round buttons other addons add to the minimap
 
 Buttons are only moved, never changed, and go back exactly as they were when you untick them. `/skt buttons` opens the tab. The box settings are always account-wide.
 
-**Bee button:** always on screen, on the minimap's left edge by default. Left-click opens/closes the box, right-click opens the SKTools settings, Shift+left-click releases it so you can drag it anywhere, Shift+right-click snaps it back to the minimap.
+**Bee button:** always on screen, centred on the minimap's left edge (it cannot be moved). Its clicks:
+
+| Click | Does |
+|---|---|
+| Left-click | **Bee Button Box**: open / close the box |
+| Right-click | **SKTools Settings**: open the settings window |
+| Shift+left-click | **Toggle Mouseover**: the action bars hide until hovered, or all show |
+| Shift+right-click | **Toggle Widgets**: the buff widgets and PvP icon hidden or shown (settings kept) |
+| Ctrl+left-click | **Cooldown Manager**: Blizzard's Cooldown Manager settings |
+| Ctrl+right-click | **Unlock UI**: unlock / lock the panes, resource bars, pet frame, widgets and quest tracker |
 
 ## Nameplates (Plates tab)
 
@@ -161,6 +170,12 @@ Data files live in `Modules/ProfessionDB/Data/` and call
 Because of the GPLv3 data, the combined addon is licensed GPLv3 (`LICENSE.txt`).
 
 ## Changes
+
+3.30.1: The bee button can no longer be moved: no dragging, it always sits centred on the minimap's left edge. Any old saved spot is dropped, and the Button Box tab's Reset position button is gone.
+
+3.30.0: Bee button: six fixed clicks. Left: Bee Button Box (open / close). Right: SKTools Settings. Shift+left: Toggle Mouseover (action bars). Shift+right: Toggle Widgets (new: the buff widgets and PvP icon hidden or shown, settings kept, remembered). Ctrl+left: Cooldown Manager. Ctrl+right: Unlock UI. The Bee button clicks window, the Alt mixes and the other actions (release, reset, the settings tabs, Profession DB window, Berry Mode, reload) are gone; the bee can no longer be moved: it always sits centred on the minimap's left edge (Reset position removed). Berry Mode is still switched at the top of the settings window.
+
+3.29.2: Fixed: clicking a pet skill on the pet frame did nothing. Its click buttons had no unit, and the game's unit watch keeps a button without one hidden for good; they now watch the pet.
 
 3.29.1: Pet frame: the skills follow the pet bar's order again (packed together, without its commands or empty slots), so arranging the pet bar arranges them; the sort by cooldown from 3.28.4 is gone, and with it freezing the order in fights. Click-to-toggle autocast stays.
 
