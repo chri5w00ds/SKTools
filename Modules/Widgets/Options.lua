@@ -252,18 +252,20 @@ local function Build(panel)
 
     ------------------------------------------------------------------
     -- the game's own texts, moved (each off until ticked); dragged with Unlock widgets below
-    W.Header(panel, "Game text", L, -334, 330)
+    W.Header(panel, "Game frames", L, -334, 330)
     local function GameText(api, label, x, w, tip)
         local S = function() return api.Settings() or {} end
         local c = panel:Add(W.Check(panel, label, function() return ns.FeatureOn(S()) end,
             function(v) ns.SetFeatureOn(S(), v); api.Refresh() end, w), x, -358)
         c.tooltip = tip .. " Only where it shows changes; off, the game's frame is left alone. "
-            .. "Drag it with Unlock widgets below; Reset positions puts it back. "
+            .. "Drag it with Unlock widgets below (or the bee's Unlock UI); Reset positions puts it back. "
             .. "Berry Mode keeps its own on / off for this (off until you turn it on)."
     end
-    GameText(ns.ZoneText, "Zone text", L, 130,
+    GameText(ns.ZoneText, "Zone text", L, 105,
         "Move the game's zone text: the area name you see entering a zone, with the sub-zone and PvP lines under it.")
-    GameText(ns.MessageLine, "Message line", L + 140, 190,
+    GameText(ns.LootRoll, "Loot rolls", L + 230, 100,
+        "Move the game's loot roll window: the Need / Greed / Pass window for items that drop in a group.")
+    GameText(ns.MessageLine, "Message line", L + 105, 120,
         "Move the game's message line: quest progress (\"Naga Spinefin slain: 1/9\") and the red errors "
         .. "(\"Out of range\") that share it.")
 
@@ -289,6 +291,7 @@ local function Build(panel)
             if ns.PvPIcon then ns.PvPIcon.Refresh() end
             if ns.ZoneText then ns.ZoneText.Refresh() end
             if ns.MessageLine then ns.MessageLine.Refresh() end
+            if ns.LootRoll then ns.LootRoll.Refresh() end
         end, 360), L, -404)
     unlock.tooltip = "Shows the widgets with examples. Drag one to move it; drag its white corner to resize it. "
         .. "Untick when you are done."
@@ -297,12 +300,14 @@ local function Build(panel)
         if ns.PvPIcon then ns.PvPIcon.ResetPosition() end
         if ns.ZoneText then ns.ZoneText.ResetPosition() end
         if ns.MessageLine then ns.MessageLine.ResetPosition() end
+        if ns.LootRoll then ns.LootRoll.ResetPosition() end
         ns.Print("widget positions reset.")
     end), L + 440, -400)
     panel:Add(W.Button(panel, "Debug to log", 120, function()
         ns.Report("widgets", function(out)
             BF.Debug(out)
             if ns.PvPIcon then ns.PvPIcon.Debug(out) end
+            if ns.LootRoll then ns.LootRoll.Debug(out) end
         end, true)
     end), L + 580, -400)
 

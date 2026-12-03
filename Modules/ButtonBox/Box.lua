@@ -581,7 +581,7 @@ local DO = {
         ns.Print(h.enabled and "action bars hide until hovered." or "action bars always show.")
     end,
     unlock = function()
-        -- the cooldown panes (and resource bars, pet frame), the widgets (buff panes, PvP icon, zone text)
+        -- the cooldown panes (and resource bars, pet frame), the widgets (buff panes, PvP icon, zone text, loot rolls)
         -- and the quest tracker together
         local cd = ns.Cooldowns and ns.Cooldowns.Settings()
         local bw = ns.Buffs and ns.Buffs.Settings()
@@ -594,6 +594,7 @@ local DO = {
         if ns.PvPIcon then ns.PvPIcon.Refresh() end
         if ns.ZoneText then ns.ZoneText.Refresh() end
         if ns.MessageLine then ns.MessageLine.Refresh() end
+        if ns.LootRoll then ns.LootRoll.Refresh() end
         ns.Print(on and "panes unlocked: drag them where you like." or "panes locked.")
     end,
 }

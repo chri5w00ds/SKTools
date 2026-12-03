@@ -1,13 +1,15 @@
 --[[-------------------------------------------------------------------------
-  SKTools - game text positions: the zone text and the message line
+  SKTools - game frame positions: the zone text, the message line, loot rolls
 
-  Two of the game's own texts moved wherever you like:
+  Some of the game's own frames moved wherever you like:
     zone text      the area name in big letters as you enter it, the sub-zone
                    under it, and the PvP line (ns.ZoneText)
     message line   quest progress ("Naga Spinefin slain: 1/9"), and the red
                    errors ("Out of range") that share the line (ns.MessageLine)
-  Only their place changes: the text, timing and fade stay the game's. Each is
-  off to start (Berry Mode too); while off the game's frames are not touched.
+    loot rolls     the Need / Greed / Pass window for group loot (ns.LootRoll)
+  Only their place changes: the text, timing and fade stay the game's. The two
+  texts are off to start; loot rolls are on (Berry Mode: all off). While off the
+  game's frames are not touched.
   Moved with the other widgets (Widgets tab, "Unlock widgets", or the bee
   button's Ctrl+right-click).
 
@@ -44,16 +46,31 @@ local function Mover(spec)
         return frames
     end
 
+    local placed = {}
     local function Place()
         if not db then return end
         local on = ns.FeatureOn(db)
         if not on and not moved then return end        -- never touched: left entirely to the game
         local dx, dy = on and (db.dx or 0) or 0, on and (db.dy or 0) or 0
+        if spec.fixed then
+            -- pinned to one spot on the screen: the game's own spot for it, plus the shift. Left to the
+            -- game until it has been moved; put back on that spot when turned off or reset.
+            if dx == 0 and dy == 0 and not moved then return end
+            local fb = spec.fixed
+            for _, f in ipairs(Frames()) do
+                f:ClearAllPoints()
+                f:SetPoint(fb[1], UIParent, fb[3], (fb[4] or 0) + dx, (fb[5] or 0) + dy)
+                placed[f] = true
+            end
+            moved = on and (dx ~= 0 or dy ~= 0)
+            return
+        end
         for _, f in ipairs(Frames()) do
             local pts = home[f]
             if pts and #pts > 0 then
                 f:ClearAllPoints()
                 for _, p in ipairs(pts) do f:SetPoint(p[1], p[2], p[3], (p[4] or 0) + dx, (p[5] or 0) + dy) end
+                placed[f] = true
             end
         end
         moved = on
@@ -112,7 +129,7 @@ local function Mover(spec)
         end
         local first = Frames()[1]
         local m = Build()
-        if not first then m:Hide(); return end
+        if not first and not spec.fixed then m:Hide(); return end
         local texts = spec.sample()
         local w, h = 0, 12
         for i, fs in ipairs(m.lines) do
@@ -120,10 +137,17 @@ local function Mover(spec)
             w = math.max(w, fs:GetStringWidth() or 0)
             h = h + (fs:GetStringHeight() or 14) + 4
         end
-        m:SetSize(math.max(w + 36, 120), math.max(h, 40))
+        m:SetSize(math.max(w + 36, spec.minW or 120), math.max(h, spec.minH or 40))
         m:ClearAllPoints()
         local at = spec.over and spec.over() or first
-        m:SetPoint("TOP", at, "TOP", 0, 6)
+        local edge = spec.edge or "TOP"
+        if spec.fixed then
+            -- the spot it is pinned to (whether or not the game has made the frame yet)
+            local fb = spec.fixed
+            m:SetPoint(fb[1], UIParent, fb[3], (fb[4] or 0) + (db.dx or 0), (fb[5] or 0) + (db.dy or 0))
+        else
+            m:SetPoint(edge, at, edge, 0, edge == "TOP" and 6 or 0)
+        end
         m:Show()
     end
 
@@ -136,11 +160,27 @@ local function Mover(spec)
             Update()
         end,
         Mover = function() return mover end,
+        Debug = function(out)
+            local f = Frames()[1]
+            local where = "none"
+            if f then
+                local p, rel, rp, x, y = f:GetPoint(1)
+                local rn = rel and rel.GetName and rel:GetName() or tostring(rel)
+                local cx, cy = f:GetCenter()
+                where = ("%s (%s) at %s %s %s %s %s; centre %s, %s; %s"):format(f.GetName and f:GetName() or "?",
+                    f:IsShown() and "shown" or "hidden", tostring(p), tostring(rn), tostring(rp), tostring(x), tostring(y),
+                    tostring(cx and math.floor(cx)), tostring(cy and math.floor(cy)), placed[f] and "placed by us" or "not placed by us")
+            end
+            out(("%s: %s (Berry Mode %s); shift %s, %s; unlocked %s; example %s; frame %s"):format(spec.name,
+                db and (ns.FeatureOn(db) and "on" or "off") or "not loaded", ns.BerryMode() and "on" or "off",
+                tostring(db and db.dx), tostring(db and db.dy), tostring(Unlocked()),
+                mover and mover:IsShown() and "shown" or "hidden", where))
+        end,
         -- PLAYER_LOGIN
         Load = function(root)
             root[spec.key] = root[spec.key] or {}
             local t = root[spec.key]
-            for k, v in pairs({ enabled = false, berryEnabled = false, dx = 0, dy = 0 }) do
+            for k, v in pairs({ enabled = spec.on == true, berryEnabled = false, dx = 0, dy = 0 }) do
                 if t[k] == nil then t[k] = v end
             end
             db = t
@@ -184,7 +224,25 @@ ns.MessageLine = Mover({
     sample = function() return { "Naga Spinefin slain: 1/9", "Out of range." } end,
 })
 
+-- the group loot roll window (Need / Greed / Pass): the container the rolls stack in, or the first
+-- roll frame where there is no container (the others hang on it). Pinned to a spot on the screen
+-- once moved; the game may put it back when the bars change, so it is pinned again as each roll starts.
+ns.LootRoll = Mover({
+    key = "lootRoll", name = "Loot rolls", global = "SKToolsLootRollMover", on = true,
+    frames = function()
+        local c = _G.GroupLootContainer
+        if type(c) == "table" and c.GetPoint then return { c } end
+        return { _G.GroupLootFrame1 }
+    end,
+    edge = "BOTTOM", minW = 250, minH = 74,
+    fixed = { "BOTTOM", UIParent, "BOTTOM", 0, 152 },           -- the game's own spot for it
+    looks = { { font = "GameFontNormal", size = 13, r = 1, g = 0.82, b = 0 },
+              { font = "GameFontHighlight", size = 12, r = 1, g = 1, b = 1 } },
+    sample = function() return { "Loot rolls", "Need  /  Greed  /  Pass" } end,
+})
+
 local driver = CreateFrame("Frame")
+pcall(driver.RegisterEvent, driver, "START_LOOT_ROLL")
 driver:RegisterEvent("PLAYER_LOGIN")
 for _, e in ipairs({ "PLAYER_ENTERING_WORLD", "ZONE_CHANGED_NEW_AREA", "ZONE_CHANGED", "ZONE_CHANGED_INDOORS" }) do
     pcall(driver.RegisterEvent, driver, e)
@@ -195,8 +253,16 @@ driver:SetScript("OnEvent", function(_, event)
         ns.ZoneText.Load(root)
         ns.MessageLine.Load(root)
     end
+    if event == "PLAYER_LOGIN" then ns.LootRoll.Load(ns.InitDB().range) end
+    if event == "START_LOOT_ROLL" then
+        ns.LootRoll.Refresh()
+        -- and once more after the game has finished laying the new roll out
+        if C_Timer and C_Timer.After then C_Timer.After(0, ns.LootRoll.Refresh) end
+        return
+    end
     ns.ZoneText.Refresh()
     ns.MessageLine.Refresh()
+    ns.LootRoll.Refresh()
 end)
 
 -- timed by /skt cpu

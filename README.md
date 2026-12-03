@@ -171,6 +171,12 @@ Because of the GPLv3 data, the combined addon is licensed GPLv3 (`LICENSE.txt`).
 
 ## Changes
 
+3.31.2: Loot rolls: fixed the window flying off to the screen's corner after a drag (the shift was being added again on every update). Once moved it is now pinned to that exact spot on the screen (pinned again as each roll starts); until moved it is left to the game.
+
+3.31.1: Loot rolls: the example now shows while unlocked even when the game has not made or placed its roll window yet (it shows at the game's spot for it, above the bars), and the window is put there plus your shift when it appears. /skt debug loot reports what it sees.
+
+3.31.0: The game's loot roll window (Need / Greed / Pass) can be moved: it shows as an example while unlocked (the bee's Unlock UI, or Unlock widgets) and is dragged like the zone text. On to start (off in Berry Mode), with its own tick under Widgets > Game frames; Reset positions puts it back. If the game puts it back when the bars change, it is moved again as the next roll starts.
+
 3.30.1: The bee button can no longer be moved: no dragging, it always sits centred on the minimap's left edge. Any old saved spot is dropped, and the Button Box tab's Reset position button is gone.
 
 3.30.0: Bee button: six fixed clicks. Left: Bee Button Box (open / close). Right: SKTools Settings. Shift+left: Toggle Mouseover (action bars). Shift+right: Toggle Widgets (new: the buff widgets and PvP icon hidden or shown, settings kept, remembered). Ctrl+left: Cooldown Manager. Ctrl+right: Unlock UI. The Bee button clicks window, the Alt mixes and the other actions (release, reset, the settings tabs, Profession DB window, Berry Mode, reload) are gone; the bee can no longer be moved: it always sits centred on the minimap's left edge (Reset position removed). Berry Mode is still switched at the top of the settings window.
