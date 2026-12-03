@@ -128,8 +128,10 @@ Your pet in the resource bars' style (Resource bars tab, Pet frame page): its na
 its level at the left end and its mood at the right - a face that smiles (happy), is straight (content)
 or frowns and pulses (unhappy); its power; and a thin experience bar. Its
 debuffs sit in a row above (border by type, time left under each), its skills from the pet bar below
-with their cooldowns (a dashed gold ring on autocast ones). Hover anything for the game's tooltip; right-click the mood
-face for the pet's menu (Dismiss, Rename...), as on the game's pet frame. The pet bar stays as it is. Free-standing: move it with the other panes. The game's pet
+with their cooldowns, in the pet bar's order (arrange the pet bar to arrange them); autocast ones
+sparkle. Hover anything for the game's tooltip; click a skill to turn
+its autocast on or off; right-click the mood face for the pet's menu (Dismiss, Rename...), as on the
+game's pet frame. The pet bar stays as it is. Free-standing: move it with the other panes. The game's pet
 frame steps aside while it shows. A dead pet shows a big red "DEAD" over empty bars until it is revived; a
 dismissed pet hides the frame. Off in Berry Mode until turned on there.
 
@@ -159,6 +161,22 @@ Data files live in `Modules/ProfessionDB/Data/` and call
 Because of the GPLv3 data, the combined addon is licensed GPLv3 (`LICENSE.txt`).
 
 ## Changes
+
+3.29.1: Pet frame: the skills follow the pet bar's order again (packed together, without its commands or empty slots), so arranging the pet bar arranges them; the sort by cooldown from 3.28.4 is gone, and with it freezing the order in fights. Click-to-toggle autocast stays.
+
+3.29.0: Pet frame: click a skill to turn its autocast on or off (only that; skills that can't autocast don't respond). Each is a secure button of its own over the icon running the game's /petautocasttoggle, so it works in fights too; the buttons are lined up out of fights, and the skill order is kept as it was during a fight. Hovering still shows the skill's tooltip.
+
+3.28.6: Pet frame: the autocast sparkle is easier to see. Eight bright gold stars, about twice the size, run round just inside the icon's frame and twinkle (the game's star texture, added on top). It no longer uses the game's small autocast shine.
+
+3.28.5: Pet frame: autocast skills sparkle like on the pet bar (the game's own autocast effect: the newer overlay or the classic shine, whichever the client has). The dashed gold ring only stands in where the client has neither.
+
+3.28.4: Pet frame: the skill icons are ordered by cooldown, longest on the left. They go by each skill's full cooldown (the game's base cooldown, or the longest seen running), so the order stays put while they count down. Skills with no cooldown go last; equal ones keep the pet bar's order.
+
+3.28.3: Arrow count on the quiver: centred on the icon and raised clear of the button's frame (it sat low and to the right); the warning triangle moved in from the corner to match. Both are placed by the button's size.
+
+3.28.2: Arrow count on the quiver (Mouseover tab, Bags bar): running low now shows sooner. Under a set number ("Running low under", 200 as standard; it was only at none) the count turns red and a warning triangle shows top left, so it reads by shape too. Thousands are written 1,284. New media: Media/AmmoLow.tga (a full game restart needed).
+
+3.28.1: The bee button's unlock now unlocks and locks the quest tracker too, with the cooldown panes, resource bars, pet frame and widgets. If any of them is unlocked, the click locks them all.
 
 3.28.0: Settings tidy-up. Button Box: always gathers (its on / off is gone); the detached box, its lock and the icon size (only the detached box used it) are gone, as are the day/night button's map opening and the Open / close box button (the bee does that). New Resource bars tab after Nameplates: the resource bars with their own on / off (Berry Mode keeps its own), replacing Blizzard's resource display and cast bar, Druid energy, the swing timer and sizes; a Colours and shading page; the Pet frame page. The resource bars and pet frame no longer need the cooldown panes on. Cooldowns: one switch, "Use our cooldown panes" (on: ours show and Blizzard's are made invisible; off: Blizzard's come back); "Unlock the panes" is gone (the bee button unlocks). The Cursor tab and its glow and Alt tooltips are gone (Media/CursorGlow.tga, Media/CursorShadow.tga). Old settings for all of these are cleared.
 

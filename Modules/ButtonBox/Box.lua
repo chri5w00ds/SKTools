@@ -70,7 +70,7 @@ ns.BEE_ACTIONS = {
     { value = "dbWindow",   text = "Profession DB window" },
     { value = "bars",       text = "Hide / show action bars" },
     { value = "cdm",        text = "Blizzard's Cooldown Manager" },
-    { value = "unlock",     text = "Unlock / lock the panes" },
+    { value = "unlock",     text = "Unlock / lock the panes and tracker" },
     { value = "berry",      text = "Berry Mode on / off" },
     { value = "reload",     text = "Reload the UI" },
 }
@@ -673,12 +673,15 @@ local DO = {
         ns.Print(h.enabled and "action bars hide until hovered." or "action bars always show.")
     end,
     unlock = function()
-        -- the cooldown panes and the widgets (buff panes, PvP icon, zone text) together
+        -- the cooldown panes (and resource bars, pet frame), the widgets (buff panes, PvP icon, zone text)
+        -- and the quest tracker together
         local cd = ns.Cooldowns and ns.Cooldowns.Settings()
         local bw = ns.Buffs and ns.Buffs.Settings()
-        local on = not ((cd and cd.unlocked) or (bw and bw.unlocked))
+        local qt = ns.QuestTracker and ns.QuestTracker.Settings()
+        local on = not ((cd and cd.unlocked) or (bw and bw.unlocked) or (qt and qt.unlocked))
         if cd then cd.unlocked = on; ns.Cooldowns.Refresh() end
         if bw then bw.unlocked = on; if ns.Buffs.Refresh then ns.Buffs.Refresh() end end
+        if qt then qt.unlocked = on; ns.QuestTracker.Refresh() end
         -- the PvP icon and the zone text move with the widgets
         if ns.PvPIcon then ns.PvPIcon.Refresh() end
         if ns.ZoneText then ns.ZoneText.Refresh() end

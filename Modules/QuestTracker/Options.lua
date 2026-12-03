@@ -73,7 +73,8 @@ local function Build(panel)
         function() return T().unlocked == true end,
         function(v) T().unlocked = v and true or false; R() end, 360), L, -372)
     unlock.tooltip = "Shows a frame over the tracker: drag it to move the tracker. It grows down from its top right "
-        .. "corner, as the game's does. Untick when you are done."
+        .. "corner, as the game's does. Untick when you are done. The bee button's unlock unlocks it too, "
+        .. "with the other panes."
     panel:Add(W.Button(panel, "Reset position", 130, function()
         ns.QuestTracker.ResetPosition()
         ns.Print("quest tracker position reset.")

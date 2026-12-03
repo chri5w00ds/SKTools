@@ -524,8 +524,9 @@ local DEBUG = {
     cd = function(out) if ns.Cooldowns and ns.Cooldowns.Debug then ns.Cooldowns.Debug(out) end end,
     box = function(out) if ns.ButtonBox and ns.ButtonBox.Probe then ns.ButtonBox.Probe(out) end end,
     tracker = function(out) if ns.QuestTracker and ns.QuestTracker.Debug then ns.QuestTracker.Debug(out) end end,
+    quiver = function(out) if ns.Quiver then ns.Quiver.Debug(out) end end,
 }
-local DEBUG_LIST = "plates | platelist | icons | buffs | totems | cd | box | tracker"
+local DEBUG_LIST = "plates | platelist | icons | buffs | totems | cd | box | tracker | quiver"
 
 local function Help()
     ns.Print("version " .. tostring(ns.version) .. " - commands:")

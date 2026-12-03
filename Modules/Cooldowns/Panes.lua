@@ -2000,13 +2000,15 @@ local function PetData()
     end
     if type(xpMax) == "number" and xpMax > 0 then d.xp, d.xpMax = math.min(xp or 0, xpMax), xpMax else d.xpFrom = nil end
     d.loyalty = Plain(Ask(_G.GetPetLoyalty))
-    -- skills: the spells on the pet bar (not Attack, Follow, Stay and the stances)
+    -- skills: the spells on the pet bar, in its order (arranging the pet bar arranges these), packed
+    -- together without its commands (Attack, Follow, Stay, the stances) or empty slots
     d.skills = {}
     if _G.GetPetActionInfo then
         for i = 1, NUM_PET_SLOTS do
             local ok, name, tex, isToken, _, autoAllowed, autoOn, spellID = pcall(GetPetActionInfo, i)
             if ok and Plain(name) and not Plain(isToken) then
                 d.skills[#d.skills + 1] = { slot = i, name = name, tex = tex, spellID = Plain(spellID),
+                    autoAllowed = Plain(autoAllowed) and true or false,
                     auto = Plain(autoAllowed) and Plain(autoOn) and true or false }
             end
         end
@@ -2050,6 +2052,33 @@ local function PetTooltip(self)
 end
 local function HideTip() if _G.GameTooltip then GameTooltip:Hide() end end
 
+-- the autocast sparkles: SPARKS stars spaced evenly round a square just inside the icon, going round
+-- once every SPARK_LAP seconds, each about a fifth of the icon
+local SPARKS, SPARK_LAP = 8, 2.4
+local function Sparkle(fr, now)
+    local size = fr.size or fr:GetWidth() or 22
+    if size <= 0 then return end
+    local star = math.max(6, size * 0.22)
+    local inset = star * 0.5 + 1                       -- the star's middle this far in: wholly inside
+    local side = size - 2 * inset                      -- the square the stars run round
+    for i = 1, SPARKS do
+        local t = fr[i]
+        local u = ((now / SPARK_LAP) + (i - 1) / SPARKS) % 1
+        local d = u * 4 * side                         -- distance along the square, clockwise from top left
+        local x, y
+        if d < side then x, y = d, 0
+        elseif d < 2 * side then x, y = side, d - side
+        elseif d < 3 * side then x, y = 3 * side - d, side
+        else x, y = 0, 4 * side - d end
+        -- alternate stars a little smaller, and each one twinkling, as the game's shine does
+        local k = (i % 2 == 0) and 0.75 or 1
+        t:SetSize(star * k, star * k)
+        t:SetAlpha(0.75 + 0.25 * math.sin(now * 9 + i))
+        t:ClearAllPoints()
+        t:SetPoint("CENTER", fr, "TOPLEFT", inset + x, -(inset + y))
+    end
+end
+
 local function PetSkillIcon(p, i)
     p.skills = p.skills or {}
     local f = p.skills[i]
@@ -2059,6 +2088,20 @@ local function PetSkillIcon(p, i)
     f.auto:SetTexture(ns.MEDIA .. "PetAutocast")
     f.auto:SetVertexColor(1, 0.82, 0, 1)
     f.auto:SetPoint("CENTER")
+    -- autocast: bright sparkles running round just inside the icon's frame (the game's star, added on
+    -- top, like its autocast shine but bigger and brighter, and never past the icon's edge)
+    f.sparks = CreateFrame("Frame", nil, f.top)
+    f.sparks:SetAllPoints(f)
+    f.sparks:SetFrameLevel(f.top:GetFrameLevel() + 2)
+    for i = 1, SPARKS do
+        local t = f.sparks:CreateTexture(nil, "OVERLAY", nil, 3)
+        t:SetTexture("Interface\\Cooldown\\star4")
+        if t.SetBlendMode then t:SetBlendMode("ADD") end
+        t:SetVertexColor(1, 0.9, 0.45, 1)
+        f.sparks[i] = t
+    end
+    f.sparks:SetScript("OnUpdate", function(self) Sparkle(self, GetTime()) end)
+    f.sparks:Hide()
     f:SetScript("OnEnter", function(self)
         if not (_G.GameTooltip and self.slot) then return end
         GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
@@ -2149,6 +2192,73 @@ local function PlaceMenuButton(p)
     end
 end
 
+-- Clicking a skill on the pet frame turns its autocast on or off (nothing else). That is protected, so
+-- each icon gets a secure button of its own over it running the game's /petautocasttoggle for that
+-- skill: frames of their own (one inside ours would stop it updating in fights), lined up and labelled
+-- out of fights (a pet called mid-fight: clickable once it ends), shown with your pet by the game
+-- itself. Hovering shows the skill's tooltip as before.
+local autoBtns, autoAt = {}, {}
+local function AutoButton(i)
+    local b = autoBtns[i]
+    if b ~= nil then return b or nil end
+    local ok, nb = pcall(CreateFrame, "Button", "SKToolsPetAutocast" .. i, UIParent, "SecureActionButtonTemplate")
+    if not (ok and nb) then autoBtns[i] = false; return nil end
+    nb:RegisterForClicks("AnyUp", "AnyDown")
+    nb:SetAttribute("type", "macro")
+    nb:SetFrameStrata("MEDIUM")
+    nb:HookScript("OnEnter", function(self)
+        local f = self.icon
+        local fn = f and f:GetScript("OnEnter")
+        if fn then fn(f) end
+    end)
+    nb:HookScript("OnLeave", function() if _G.GameTooltip then GameTooltip:Hide() end end)
+    nb:Hide()
+    nb.watched = false
+    autoBtns[i] = nb
+    return nb
+end
+local function AutoWatch(b, on)
+    if on == b.watched then return end
+    b.watched = on
+    if on then
+        if _G.RegisterUnitWatch then pcall(RegisterUnitWatch, b) else b:Show() end
+    else
+        if _G.UnregisterUnitWatch then pcall(UnregisterUnitWatch, b) end
+        b:Hide()
+    end
+end
+-- out of fights: one over each skill that can autocast, labelled with its toggle; the rest put away
+local function PlaceAutoButtons(p, skills)
+    if InCombat() then return end
+    local n = (p and p:IsShown() and skills) and #skills or 0
+    local ue = UIParent:GetEffectiveScale() or 1
+    for i = 1, math.max(n, #autoBtns) do
+        local e = i <= n and skills[i] or nil
+        local f = e and p.skills and p.skills[i]
+        local name = e and e.autoAllowed and Plain(e.name)
+        local b = (name and f) and AutoButton(i) or autoBtns[i] or nil
+        if b then
+            if name and f and f:IsShown() and f:GetLeft() then
+                local k = (f:GetEffectiveScale() or 1) / ue
+                local key = ("%.2f|%.2f|%.2f|%s"):format(f:GetLeft() * k, f:GetBottom() * k, f:GetWidth() * k, name)
+                if autoAt[i] ~= key then
+                    autoAt[i] = key
+                    b:ClearAllPoints()
+                    b:SetPoint("BOTTOMLEFT", UIParent, "BOTTOMLEFT", f:GetLeft() * k, f:GetBottom() * k)
+                    b:SetSize(f:GetWidth() * k, f:GetHeight() * k)
+                    b:SetFrameLevel((p:GetFrameLevel() or 0) + 40)
+                    b:SetAttribute("macrotext", "/petautocasttoggle " .. name)
+                end
+                b.icon = f
+                AutoWatch(b, true)
+            else
+                AutoWatch(b, false)
+                autoAt[i] = nil
+            end
+        end
+    end
+end
+
 local function TimeLeft(v)
     if v >= 60 then return math.floor(v / 60 + 0.5) .. "m" end
     return math.floor(v + 0.5) .. "s"
@@ -2160,7 +2270,7 @@ local function DrawPet()
     local on = PetOn()
     local d = on and PetData() or nil
     BlizzardPet(on and s.hideBlizzard ~= false)
-    if not d or d.sample then PlaceMenuButton(nil) end
+    if not d or d.sample then PlaceMenuButton(nil); PlaceAutoButtons(nil) end
     if not d then Forget(p); p:Hide(); state.panes.pet = on and "no pet" or "off"; return end
     if not p.health then
         p.health = MakeBar(p); p.power = MakeBar(p); p.xp = MakeBar(p)
@@ -2305,10 +2415,15 @@ local function DrawPet()
             f:ClearAllPoints(); SizeIcon(f, ks)
             f:SetPoint("TOPLEFT", p, "TOP", -w / 2 + (i - 1) * (ks + 4), -y)
             f.auto:SetSize(ks + 4, ks + 4)
+            f.sparks.size = ks
             Ring(p, -w / 2 + (i - 1) * (ks + 4), y, ks, ks, ks)
         end
         pcall(f.tex.SetTexture, f.tex, e.tex)
-        f.auto:SetShown(e.auto)
+        -- autocast on: the sparkles (the dashed ring stands in where the star texture will not load)
+        f.sparkling = e.auto
+        local starOK = f.sparks[1] and f.sparks[1]:GetTexture() ~= nil
+        f.sparks:SetShown(e.auto and starOK)
+        f.auto:SetShown(e.auto and not starOK)
         if f.cd and _G.GetPetActionCooldown then
             local st, dur, en = Ask(GetPetActionCooldown, e.slot)
             if st and dur then pcall(f.cd.SetCooldown, f.cd, st, dur) end
@@ -2323,7 +2438,7 @@ local function DrawPet()
         p.lines:Trim(); p.rings:Trim()
     end
     p:Show()
-    if not d.sample then PlaceMenuButton(p) end
+    if not d.sample then PlaceMenuButton(p); PlaceAutoButtons(p, d.dead and {} or d.skills) end
     state.panes.pet = (d.sample and "sample" or "pet") .. (" %d skills, %d debuffs%s"):format(nk, nd, hasXP and ", experience" or "")
 end
 

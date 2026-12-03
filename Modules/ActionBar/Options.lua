@@ -1,5 +1,5 @@
 -- SKTools settings tab: Mouseover.
--- Action bars (and the XP / status bars) that hide until the mouse is over them.
+-- Action bars (and the XP / status bars) that hide until the mouse is over them; the arrow count on the quiver.
 
 local ADDON, ns = ...
 
@@ -43,6 +43,20 @@ local function Build(panel)
     panel:Add(W.Button(panel, "Debug to log", 120, function()
         ns.Report("mouseover", function(out) ns.Hover.Debug(out) end, true)
     end), L, -340)
+
+    ------------------------------------------------------------------
+    W.Header(panel, "Bags bar", L, -384, 680)
+    local Q = function() return ns.Quiver.Settings() or {} end
+    local qc = panel:Add(W.Check(panel, "Arrow count on the quiver",
+        function() return ns.FeatureOn(Q()) end,
+        function(v) ns.SetFeatureOn(Q(), v); ns.Quiver.Refresh() end, 300), L, -410)
+    qc.tooltip = "How many arrows (or bullets) you have, over your quiver or ammo pouch in the bags bar: all of "
+        .. "the ammo you have equipped, in every bag. Running low, it turns red with a warning triangle. "
+        .. "Berry Mode keeps its own on / off for this (on in both to start)."
+    panel:Add(W.Slider(panel, "Running low under", 0, 1000, 25,
+        function() return Q().low or 200 end,
+        function(v) Q().low = v; ns.Quiver.Refresh() end,
+        function(v) return v == 0 and "at none" or tostring(v) end, 300), L + 360, -404)
 end
 
 ns.RegisterTab({ key = "action", title = "Mouseover", order = 3, Build = Build })
