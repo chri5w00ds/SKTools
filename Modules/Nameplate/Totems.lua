@@ -485,7 +485,7 @@ pcall(driver.RegisterEvent, driver, "PLAYER_REGEN_ENABLED")
 -- the shield's aura changing in combat: a charge used (an update to it), or gone (removed). The
 -- game says which auras changed even while it hides what they are.
 local function Has(list, id)
-    if type(list) ~= "table" or id == nil then return false end
+    if type(list) ~= "table" or id == nil or Plain(list) == nil then return false end
     for _, v in ipairs(list) do if Plain(v) == id then return true end end
     return false
 end
@@ -496,11 +496,17 @@ local function Adopt(id)
     shieldInstance = id
     shieldCharges = SHIELD_MAX
 end
+-- a list from an aura change, or none: in combat the game can hide the whole list (a secret table)
+local function List(t)
+    if type(t) ~= "table" or Plain(t) == nil then return {} end
+    return t
+end
 -- the last few aura changes, for /skt debug totems: what the game tells us in combat
 local auraLog = {}
 local function LogAura(info)
     local function ids(list)
         if type(list) ~= "table" then return "0" end
+        if Plain(list) == nil then return "hidden" end
         local out = {}
         for _, v in ipairs(list) do
             local p = Plain(v)
@@ -511,10 +517,10 @@ local function LogAura(info)
     end
     local line
     if type(info) ~= "table" then line = "no details"
-    elseif info.isFullUpdate then line = "full update"
+    elseif Plain(info.isFullUpdate) == true then line = "full update"
     else
         local added = {}
-        for _, a in ipairs(info.addedAuras or {}) do
+        for _, a in ipairs(List(info.addedAuras)) do
             if type(a) == "table" then
                 local id, sp = Plain(a.auraInstanceID), Plain(a.spellId)
                 added[#added + 1] = (id and tostring(id) or "hidden") .. "/" .. (sp and tostring(sp) or "hidden")
@@ -529,9 +535,9 @@ end
 
 local function OnAura(info)
     LogAura(info)
-    if type(info) ~= "table" or info.isFullUpdate then return end
+    if type(info) ~= "table" or Plain(info.isFullUpdate) == true then return end
     local now = GetTime()
-    for _, a in ipairs(info.addedAuras or {}) do
+    for _, a in ipairs(List(info.addedAuras)) do
         if type(a) == "table" then
             local id = Plain(a.auraInstanceID)
             if RANK[Plain(a.spellId) or 0] then Adopt(id or shieldInstance)
@@ -606,7 +612,13 @@ local function OnHit(action, school)
     return spend
 end
 
+-- the Lightning Shield count is a Shaman's only: other classes ignore aura changes, hits and casts
+local function Shaman()
+    local _, class = UnitClass("player")
+    return Plain(class) == "SHAMAN"
+end
 driver:SetScript("OnEvent", function(_, event, unit, a2, spellID, a4, a5)
+    if (event == "UNIT_COMBAT" or event == "UNIT_AURA" or event == "UNIT_SPELLCAST_SUCCEEDED") and not Shaman() then return end
     if event == "UNIT_COMBAT" then
         -- unit, action, flags, amount, school
         if unit == "player" and OnHit(a2, a5) then Update() end

@@ -171,6 +171,8 @@ Because of the GPLv3 data, the combined addon is licensed GPLv3 (`LICENSE.txt`).
 
 ## Changes
 
+3.31.3: Fixed a flood of Lua errors in combat ("isFullUpdate ... a secret boolean value", Totems.lua): the Lightning Shield count read the game's aura changes, which the game now hides in combat. It reads them safely now, and only a Shaman's are read at all (other classes ignore them).
+
 3.31.2: Loot rolls: fixed the window flying off to the screen's corner after a drag (the shift was being added again on every update). Once moved it is now pinned to that exact spot on the screen (pinned again as each roll starts); until moved it is left to the game.
 
 3.31.1: Loot rolls: the example now shows while unlocked even when the game has not made or placed its roll window yet (it shows at the game's spot for it, above the bars), and the window is put there plus your shift when it appears. /skt debug loot reports what it sees.

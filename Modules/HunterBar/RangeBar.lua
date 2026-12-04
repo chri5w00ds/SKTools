@@ -6,7 +6,7 @@
   (Modules/Nameplate/Crescent.lua). The vertical bar this started as is gone.
 
   Based on RangeBar (Hunter) by AlwaysFourth
-  (https://github.com/AlwaysFourth/RangeBarHunter), MIT license, see LICENSE.
+  (https://github.com/AlwaysFourth/RangeBarHunter), MIT license, see LICENSE-RangeBar-MIT.txt.
 
   Forever port changes:
     * secret-value safe: any API answer the client hides from addons
