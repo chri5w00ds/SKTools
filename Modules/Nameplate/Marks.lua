@@ -488,7 +488,8 @@ local TEST_RESULT = { kill = true, loot = true, starter = true, rare = true,
     counts = { loot = { 7, 5 }, kill = { 9 } } }
 
 local function UpdateUnit(unit)
-    local plate = C_NamePlate.GetNamePlateForUnit(unit)
+    local ok, plate = pcall(C_NamePlate.GetNamePlateForUnit, unit)
+    if not ok then return end
     if not plate or (plate.IsForbidden and plate:IsForbidden()) then return end
     activeUnits[unit] = plate
     -- while the settings window is open, preview only on your target (or on

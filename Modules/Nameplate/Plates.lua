@@ -1677,7 +1677,13 @@ end
 
 function Add(unit)
     if not db then return end
-    local plate = C_NamePlate and C_NamePlate.GetNamePlateForUnit and C_NamePlate.GetNamePlateForUnit(unit)
+    -- the game refuses party / raid units here (a group member's faction changing names them)
+    if type(unit) ~= "string" or unit:find("^party") or unit:find("^raid") then return end
+    local plate
+    if C_NamePlate and C_NamePlate.GetNamePlateForUnit then
+        local ok, p = pcall(C_NamePlate.GetNamePlateForUnit, unit)
+        plate = ok and p or nil
+    end
     local enemy = IsEnemy(unit)
     -- this plate still listed under someone else (its "removed" notice not come yet): let go of that first
     local old = type(plate) == "table" and plates[plate] or nil
@@ -2029,7 +2035,7 @@ driver:SetScript("OnEvent", function(_, event, unit, arg2, arg3)
         EachActive(function(pl) Static(pl); QuietPlate(pl); PlaceCC(pl) end)
         return
     end
-    if event == "UNIT_FACTION" and unit then
+    if event == "UNIT_FACTION" and type(unit) == "string" and not unit:find("^party") and not unit:find("^raid") then
         -- a mind control, a duel, a flag: who counts as an enemy changed
         if IsEnemy(unit) and not active[unit] then Add(unit); return end
         if not IsEnemy(unit) then Add(unit); return end        -- drops ours, hides the game's buff row

@@ -163,13 +163,17 @@ Data files live in `Modules/ProfessionDB/Data/` and call
 - Loot, skinning and recipe data: [CMaNGOS classic-db](https://github.com/cmangos/classic-db) (GPLv3).
   Chances are vanilla 1.12 values and may differ on Forever.
 - Spawn points, vendors and quest-starter drops: [QuestieDB](https://github.com/Questie/QuestieDB) (GPLv3).
-- Map pins: HereBeDragons.
+- Minimap pins: HereBeDragons (a private, minimap-only copy; the world map pins are SKTools' own).
 - The Hunter range bar is based on RangeBar (Hunter) by AlwaysFourth (MIT, see
   `LICENSE-RangeBar-MIT.txt`).
 
 Because of the GPLv3 data, the combined addon is licensed GPLv3 (`LICENSE.txt`).
 
 ## Changes
+
+3.31.5: Fixed "blocked: Button:SetPassThroughButtons()" in fights with the world map open (dozens at a time, blamed on SKTools). The map pin library the Profession DB uses (HereBeDragons-Pins) joined the world map's own pin providers when it loaded, so every refresh of an open map in a fight ran SKTools code inside the game's, and the game blocked its own quest markers. SKTools' copy is now minimap-only and private to SKTools, and the Profession DB's world map pins are drawn on a layer of our own over the map (same look, they pan and zoom with it).
+
+3.31.4: Fixed a Lua error in a group ("Raid<n>/Party<n> unit tokens are not allowed", Plates.lua): when a group member's faction changed (a PvP flag, say) the nameplates asked the game for that member's plate. Party and raid units are now skipped there, and the quest marks ask safely too.
 
 3.31.3: Fixed a flood of Lua errors in combat ("isFullUpdate ... a secret boolean value", Totems.lua): the Lightning Shield count read the game's aura changes, which the game now hides in combat. It reads them safely now, and only a Shaman's are read at all (other classes ignore them).
 

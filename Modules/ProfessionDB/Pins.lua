@@ -1,12 +1,15 @@
 -- SKTools - Profession DB map pins: world map and minimap icons for
--- tracked items and mobs, drawn through HereBeDragons-Pins (which already
--- supports WoW Forever). Also tells the database window when the world map
--- opens and closes, so it can sit beside it.
+-- tracked items and mobs. Minimap pins go through SKTools' own minimap-only copy
+-- of HereBeDragons-Pins. World map pins are drawn here, on a layer of our own over
+-- the map: never through the map's own pin providers, whose refresh in a fight the
+-- game blocks (and blames on SKTools) once an addon's code runs inside it.
+-- Also tells the database window when the world map opens and closes, so it can
+-- sit beside it.
 
 local ADDON, ns = ...
 local DB = SKToolsProfessionDB
 
-local HBDPins = LibStub("HereBeDragons-Pins-2.0")
+local HBDPins = LibStub("SKTools-HereBeDragons-Pins-Minimap")
 local Pins = {}
 DB.Pins = Pins
 
@@ -115,33 +118,107 @@ local function ParentOf(mapID)
     return info and info.parentMapID
 end
 
+-- the world map layer: a frame of ours on the map's canvas, so pins pan and zoom with it.
+-- Pins keep their size on screen however far in the map is zoomed.
+local layer, layerScale, layerW, layerH
+
+local function Canvas()
+    local wm = WorldMapFrame
+    if not wm then return nil end
+    if wm.GetCanvas then
+        local ok, c = pcall(wm.GetCanvas, wm)
+        if ok and type(c) == "table" then return c end
+    end
+    local c = wm.ScrollContainer and wm.ScrollContainer.Child
+    return type(c) == "table" and c or nil
+end
+
+local function CanvasScale()
+    local sc = WorldMapFrame and WorldMapFrame.ScrollContainer
+    if sc and sc.GetCanvasScale then
+        local ok, v = pcall(sc.GetCanvasScale, sc)
+        if ok and type(v) == "number" and v > 0 then return v end
+    end
+    return 1
+end
+
+local function Layer()
+    if layer then return layer end
+    local canvas = Canvas()
+    if not canvas then return nil end
+    layer = CreateFrame("Frame", nil, canvas)
+    layer:SetAllPoints(canvas)
+    layer:SetFrameLevel(math.min((canvas:GetFrameLevel() or 0) + 2000, 9000))
+    return layer
+end
+
+-- put a pin at x, y (0 to 1 across the shown map)
+local function PlaceWorld(p)
+    local s = 1 / (layerScale or 1)
+    p:SetScale(s)
+    p:ClearAllPoints()
+    p:SetPoint("CENTER", layer, "TOPLEFT", p.mx * (layerW or 0) / s, -p.my * (layerH or 0) / s)
+end
+
+local function Measure()
+    layerScale = CanvasScale()
+    local c = layer:GetParent()
+    layerW, layerH = c:GetWidth() or 0, c:GetHeight() or 0
+end
+
+-- a zone's x, y on its continent's map
+local function OnParent(zone, mapID, x, y)
+    if not (C_Map and C_Map.GetMapRectOnMap) then return nil end
+    local ok, left, right, top, bottom = pcall(C_Map.GetMapRectOnMap, zone, mapID)
+    if not ok or not left or not right or not top or not bottom then return nil end
+    return left + x * (right - left), top + y * (bottom - top)
+end
+
 function Pins:DrawWorld()
-    HBDPins:RemoveAllWorldMapIcons(Pins)
     ReleaseAll(worldPool, worldUsed)
     worldShownMap = nil
     if not DB.db.worldmap or not WorldMapFrame or not WorldMapFrame:IsShown() then return end
     local mapID = WorldMapFrame.GetMapID and WorldMapFrame:GetMapID()
-    if not mapID then return end
+    if not mapID or not Layer() then return end
     worldShownMap = mapID
+    Measure()
     local n = 0
-    local function add(list, flag)
+    local function add(list, zone)
         for _, e in ipairs(list) do
             if n >= MAX_PINS then return end
-            local p = Acquire(worldPool, worldUsed)
-            Style(p, e[1], e[2], DB.db.pinSize)
-            HBDPins:AddWorldMapIconMap(Pins, p, e[5], e[3], e[4], flag)
-            n = n + 1
-        end
-    end
-    if byMap[mapID] then add(byMap[mapID], 0) end
-    if DB.db.continent then
-        -- viewing a continent: add the pins of its zones, shown on the parent map
-        for zone, list in pairs(byMap) do
-            if zone ~= mapID and ParentOf(zone) == mapID then
-                add(list, HBD_PINS_WORLDMAP_SHOW_CONTINENT or 2)
+            local x, y = e[3], e[4]
+            if zone then x, y = OnParent(zone, mapID, x, y) end
+            if x and y then
+                local p = Acquire(worldPool, worldUsed)
+                p:SetParent(layer)
+                p:SetFrameLevel(layer:GetFrameLevel() + 1)
+                Style(p, e[1], e[2], DB.db.pinSize)
+                p.mx, p.my = x, y
+                PlaceWorld(p)
+                n = n + 1
             end
         end
     end
+    if byMap[mapID] then add(byMap[mapID]) end
+    if DB.db.continent then
+        -- viewing a continent: add the pins of its zones, shown on the parent map
+        for zone, list in pairs(byMap) do
+            if zone ~= mapID and ParentOf(zone) == mapID then add(list, zone) end
+        end
+    end
+end
+
+-- the world map pins drawn now (for /skt debug and the tests)
+function Pins:WorldShown() return worldUsed, layer end
+
+-- the map zoomed or resized: the pins kept where they are on it, and their size on screen
+function Pins:FollowZoom()
+    if not layer or #worldUsed == 0 then return end
+    local c = layer:GetParent()
+    local sc, w, h = CanvasScale(), c:GetWidth() or 0, c:GetHeight() or 0
+    if sc == layerScale and w == layerW and h == layerH then return end
+    Measure()
+    for _, p in ipairs(worldUsed) do PlaceWorld(p) end
 end
 
 function Pins:DrawMinimap()
@@ -218,7 +295,7 @@ function Pins:Init()
             elapsed = elapsed + dt
             if elapsed < 0.2 then return end
             elapsed = 0
-            if WorldMapFrame:GetMapID() ~= worldShownMap then Pins:DrawWorld() end
+            if WorldMapFrame:GetMapID() ~= worldShownMap then Pins:DrawWorld() else Pins:FollowZoom() end
         end)
         if DB.UI and DB.UI.CreateMapButton then
             DB:SafeCall("map button", function() DB.UI:CreateMapButton() end)
