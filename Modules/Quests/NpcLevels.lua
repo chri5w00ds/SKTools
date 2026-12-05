@@ -1,7 +1,7 @@
 --[[-------------------------------------------------------------------------
   SKTools - quest levels in NPC dialogs
 
-  "[12] " before each quest's name, the number in the tracker's colours,
+  "[12] " before each quest's name, the number coloured by how hard it is,
   (a quest an NPC opens straight away - its only one - is asked of the game by its ID), where an NPC offers or takes quests: the
   gossip list, the greeting list of an NPC with several quests, and the
   title of the quest's own page (carried over from the list it was clicked

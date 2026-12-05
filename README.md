@@ -56,7 +56,7 @@ Buttons are only moved, never changed, and go back exactly as they were when you
 | Shift+left-click | **Toggle Mouseover**: the action bars hide until hovered, or all show |
 | Shift+right-click | **Toggle Widgets**: the buff widgets and PvP icon hidden or shown (settings kept) |
 | Ctrl+left-click | **Cooldown Manager**: Blizzard's Cooldown Manager settings |
-| Ctrl+right-click | **Unlock UI**: unlock / lock the panes, resource bars, pet frame, widgets and quest tracker |
+| Ctrl+right-click | **Unlock UI**: unlock / lock the panes, resource bars, pet frame and widgets |
 
 ## Nameplates (Plates tab)
 
@@ -170,6 +170,8 @@ Data files live in `Modules/ProfessionDB/Data/` and call
 Because of the GPLv3 data, the combined addon is licensed GPLv3 (`LICENSE.txt`).
 
 ## Changes
+
+3.32.0: The quest tracker is removed (with its settings, its saved settings, its /skt debug tracker, and its place in the bee's Unlock UI); the game's own tracker, or another addon's, is left as the game has it. The Quests tab keeps only the quest levels in NPC dialogs. Removed files: Modules/QuestTracker (NpcLevels moved to Modules/Quests), Media/QuestClock, Media/CircleGlow.
 
 3.31.5: Fixed "blocked: Button:SetPassThroughButtons()" in fights with the world map open (dozens at a time, blamed on SKTools). The map pin library the Profession DB uses (HereBeDragons-Pins) joined the world map's own pin providers when it loaded, so every refresh of an open map in a fight ran SKTools code inside the game's, and the game blocked its own quest markers. SKTools' copy is now minimap-only and private to SKTools, and the Profession DB's world map pins are drawn on a layer of our own over the map (same look, they pan and zoom with it).
 

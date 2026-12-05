@@ -2,7 +2,7 @@
 ## Title: SKTools
 ## Notes: Profession database with map pins, action bars that show on mouseover, nameplate quest marks, combo points and a Hunter range crescent, a minimap button box, and cooldown panes with health, power and cast bars. /skt for settings.
 ## Author: Scotskoogen-Chris
-## Version: 3.31.5
+## Version: 3.32.0
 ## IconTexture: Interface\AddOns\SKTools\Media\Logo
 ## SavedVariables: SKToolsDB, SKToolsLog
 ## SavedVariablesPerCharacter: SKToolsCharDB
@@ -42,9 +42,8 @@ Modules\Widgets\PvP.lua
 Modules\Widgets\ZoneText.lua
 Modules\Widgets\FlightTimer.lua
 Modules\Widgets\Options.lua
-Modules\QuestTracker\Tracker.lua
-Modules\QuestTracker\NpcLevels.lua
-Modules\QuestTracker\Options.lua
+Modules\Quests\NpcLevels.lua
+Modules\Quests\Options.lua
 
 
 # Cooldown panes (our own display of Blizzard's Cooldown Manager)

@@ -78,6 +78,9 @@ function ns.InitDB()
     -- the cursor glow and Alt tooltips are gone (3.28.0)
     if type(acc.range) == "table" then acc.range.cursor = nil end
     if type(char.profile) == "table" and type(char.profile.range) == "table" then char.profile.range.cursor = nil end
+    -- the quest tracker is gone (3.32.0)
+    if type(acc.range) == "table" then acc.range.quests = nil end
+    if type(char.profile) == "table" and type(char.profile.range) == "table" then char.profile.range.quests = nil end
     if type(acc.charProfiles) ~= "table" then acc.charProfiles = {} end
     for _, k in ipairs(PARTS) do
         if type(acc[k]) ~= "table" then acc[k] = {} end
@@ -310,7 +313,7 @@ end
 local TAB_ALIASES = {
     db = "db", prof = "db",
     action = "action", mouseover = "action", bars = "action",
-    quests = "quests", quest = "quests", tracker = "quests",
+    quests = "quests", quest = "quests",
     widgets = "widgets", buffs = "widgets",
     keybinds = "keybinds", keys = "keybinds",
     cooldowns = "cooldowns", cd = "cooldowns",
@@ -523,7 +526,6 @@ local DEBUG = {
     totems = function(out) if ns.Totems and ns.Totems.Debug then ns.Totems.Debug(out) end end,
     cd = function(out) if ns.Cooldowns and ns.Cooldowns.Debug then ns.Cooldowns.Debug(out) end end,
     box = function(out) if ns.ButtonBox and ns.ButtonBox.Probe then ns.ButtonBox.Probe(out) end end,
-    tracker = function(out) if ns.QuestTracker and ns.QuestTracker.Debug then ns.QuestTracker.Debug(out) end end,
     quiver = function(out) if ns.Quiver then ns.Quiver.Debug(out) end end,
     loot = function(out) if ns.LootRoll then ns.LootRoll.Debug(out) end end,
 }
