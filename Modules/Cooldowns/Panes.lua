@@ -12,7 +12,7 @@
       pane of its own.
 
   Icons: cooldown sweep and its number in the middle; stacks and charges top
-  right; out of range turns the icon red; short of the resource for it, the
+  right; reagents in your bags top left (Rebirth: the seeds its rank uses); out of range turns the icon red; short of the resource for it, the
   icon greys and a thin frame in the resource's colour fills clockwise from
   12 o'clock as you build up to the cost (red too when out of range).
   Tracked buffs and tracked bars show only while their buff is up.
@@ -72,6 +72,8 @@ ns.CDM_DEFAULTS = {
     swingTop     = true,      -- swing timer along the block's top line
     swingTopBerry = false,    -- (Berry Mode keeps its own on / off for it, off until turned on)
     hideCastBar  = true,      -- Blizzard's own cast bar off while ours shows
+    reagents     = true,      -- how many of a spell's reagent you carry, top left of its icon (Rebirth's seeds)
+    reagentsBerry = false,    -- (Berry Mode keeps its own on / off for it, off until turned on)
     unlocked     = false,
     -- x, y: from the middle of the screen to each pane's fixed edge: the bottom of the Essential icons
     -- and of the tracked buffs (they grow up), the top of the others
@@ -483,6 +485,11 @@ local function MakeIcon(parent)
     f.stack = f.top:CreateFontString(nil, "OVERLAY")
     f.stack:SetPoint("TOPRIGHT", -2, -2)
     f.stack:SetJustifyH("RIGHT")
+    -- reagents carried (Rebirth's seeds), top left
+    f.reagent = f.top:CreateFontString(nil, "OVERLAY")
+    f.reagent:SetFont(FONT, 11, "OUTLINE")
+    f.reagent:SetPoint("TOPLEFT", 2, -2)
+    f.reagent:SetJustifyH("LEFT")
     f.res = MakeResourceFrame(f)
     -- the "use it now" glow (Blizzard's spell alert on its icon): a pulsing gold glow round ours
     f.glow = f.top:CreateTexture(nil, "OVERLAY", nil, -1)
@@ -528,6 +535,7 @@ local function SizeIcon(f, s)
     end
     f.glow:SetSize(s * 1.6, s * 1.6)
     f.stack:SetFont(FONT, math.max(8, math.floor(s * 0.32)), "OUTLINE")
+    if f.reagent then f.reagent:SetFont(FONT, math.max(8, math.floor(s * 0.32)), "OUTLINE") end
     LayoutResourceFrame(f.res, s)
     if f.cd and f.cd.GetRegions then
         -- the countdown number: sized to the icon
@@ -1088,6 +1096,43 @@ local function LayIcons(p, entries, size, cap, grow, top)
     return rows, y - top, widest * s - trim
 end
 
+-- reagents: spells whose icon shows how many of their reagent you carry. Each rank its own reagent;
+-- the one counted is the highest rank you know (the one the game casts).
+local REAGENT_SPELLS = {
+    -- Rebirth, ranks 1 to 5: Maple, Stranglethorn, Ashwood, Hornbeam, Ironwood Seed
+    rebirth = { ranks = { 20484, 20739, 20742, 20747, 20748 }, items = { 17034, 17035, 17036, 17037, 17038 } },
+}
+local reagentOf = {}            -- [any rank's spellID] = its entry above
+for _, r in pairs(REAGENT_SPELLS) do for _, id in ipairs(r.ranks) do reagentOf[id] = r end end
+
+local function ReagentsOn()
+    if not db then return false end
+    if ns.BerryMode and ns.BerryMode() then return db.reagentsBerry == true end
+    return db.reagents ~= false
+end
+
+local function KnownSpell(id)
+    return Ask(_G.IsPlayerSpell, id) == true or Ask(_G.IsSpellKnown, id) == true
+end
+
+-- the reagent for a spell's highest known rank, and how many you carry; nil for other spells
+local rankCache = {}            -- [entry] = { at, index }
+local function ReagentCount(spellID)
+    local r = spellID and reagentOf[spellID]
+    if not r then return nil end
+    local c, now = rankCache[r], GetTime()
+    if not c or now - c[1] > 5 then
+        local best
+        for i = #r.ranks, 1, -1 do if KnownSpell(r.ranks[i]) then best = i; break end end
+        if not best then for i, id in ipairs(r.ranks) do if id == spellID then best = i end end end
+        c = { now, best }; rankCache[r] = c
+    end
+    local item = c[2] and r.items[c[2]]
+    if not item then return nil end
+    local fn = (C_Item and C_Item.GetItemCount) or _G.GetItemCount
+    return Ask(fn, item) or 0
+end
+
 -- one icon's look from its entry: texture, dimmed, range, resource
 local function Paint(e)
     local f = e.icon
@@ -1125,6 +1170,13 @@ local function Paint(e)
         if f.res:IsShown() then f.res:Hide() end
     end
     if not e.item then ShowGlow(f, false) end
+    local n = (not e.sample) and ReagentsOn() and ReagentCount(e.spellID) or nil
+    local rtext = n and tostring(n) or ""
+    if f.reagentText ~= rtext then
+        f.reagentText = rtext
+        f.reagent:SetText(rtext)
+        if n == 0 then f.reagent:SetTextColor(1, 0.3, 0.3) else f.reagent:SetTextColor(1, 1, 1) end
+    end
     if e.sample then
         f.stack:SetText(e.sampleStack or "")
         if f.cd then if e.sampleCd then pcall(f.cd.SetCooldown, f.cd, GetTime() - e.sampleCd * 20, 20) else pcall(f.cd.Clear, f.cd) end end
@@ -2572,6 +2624,12 @@ ns.Cooldowns = {
         db.block = db.block or {}
         if ns.BerryMode and ns.BerryMode() then db.block.showBerry = v and true or false else db.block.show = v and true or false end
         layoutGen = layoutGen + 1; Update()
+    end,
+    ReagentsOn = function() return ReagentsOn() end,
+    SetReagentsOn = function(v)
+        if not db then return end
+        if ns.BerryMode and ns.BerryMode() then db.reagentsBerry = v and true or false else db.reagents = v and true or false end
+        Update()
     end,
     SetSwingTopOn = function(v)
         if not db then return end

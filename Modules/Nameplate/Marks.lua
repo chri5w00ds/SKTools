@@ -35,6 +35,13 @@ M.DEFAULTS = {
     counterRight = { x = 7, y = 0, size = 16 },
     counterEdit = "both",      -- which side the settings sliders move
 
+    -- the quest markers on our plates (quest-item icon, kill count, loot count): one group round the
+    -- level box, moved and sized as one; a soft dark smoke behind each instead of a box
+    groupScale = 1,
+    groupX = 0,
+    groupY = 0,
+    smoke = 0.6,
+
     -- rare glow
     glow = true,
     glowColor = { 1.0, 0.85, 0.35 },
@@ -484,8 +491,10 @@ local function Apply(plate, r)
     end
 end
 
+-- the preview's counts: the loot marker at its widest (two items needed, 99 of each: "99/99"), so the
+-- settings show how the longest count sits on the plate
 local TEST_RESULT = { kill = true, loot = true, starter = true, rare = true,
-    counts = { loot = { 7, 5 }, kill = { 9 } } }
+    counts = { loot = { 99, 99 }, kill = { 9 } } }
 
 local function UpdateUnit(unit)
     local ok, plate = pcall(C_NamePlate.GetNamePlateForUnit, unit)
@@ -662,6 +671,36 @@ function M.Command(msg)
             print(("  %d [%s] %s%s%s"):format(i, tag, tostring(safe(line.leftText) or "<secret>"),
                 safe(line.completed) and " (done)" or "",
                 kind and ("  -> " .. kind .. (have and (" " .. have .. "/" .. need) or "")) or ""))
+        end
+        -- the quest-item icon: which quests this mob's items start, and why each still counts or not
+        do
+            local npcID = NPCIDFromGUID(safe(UnitGUID("target")))
+            local mine, seed = npcID and db.starters[npcID], npcID and ns.StarterSeed and ns.StarterSeed[npcID]
+            print(("  quest items: NPC %s; listed %s; learned from your loot %s"):format(tostring(npcID),
+                type(seed) == "table" and table.concat(seed, ", ") or tostring(seed or "none"),
+                type(mine) == "table" and table.concat(mine, ", ") or tostring(mine == nil and "none" or mine)))
+            local function Each(entry)
+                if type(entry) == "number" then return { entry } end
+                return type(entry) == "table" and entry or {}
+            end
+            local done = {}
+            for _, list in ipairs({ Each(seed), Each(mine) }) do
+                for _, q in ipairs(list) do
+                    if not done[q] then
+                        done[q] = true
+                        local title
+                        if Q and Q.GetTitleForQuestID then title = safe(Q.GetTitleForQuestID(q)) end
+                        local why = {}
+                        if charDB and charDB.seenQuests[q] then why[#why + 1] = "seen in your log" end
+                        if Q and Q.IsQuestFlaggedCompleted and Q.IsQuestFlaggedCompleted(q) then why[#why + 1] = "completed" end
+                        if Q and Q.IsOnQuest and Q.IsOnQuest(q) then why[#why + 1] = "on it now" end
+                        if not db.starterWide and ns.StarterWide and ns.StarterWide[q] then why[#why + 1] = "rare world drop (off)" end
+                        print(("    quest %d %s: %s"):format(q, title and ("(" .. title .. ")") or "(name not known to the game yet)",
+                            StarterQuestOpen(q) and ("STILL OPEN - shows the icon" .. (#why > 0 and (" [" .. table.concat(why, ", ") .. "]") or ""))
+                                or ("done - hidden [" .. table.concat(why, ", ") .. "]")))
+                    end
+                end
+            end
         end
         local r = ScanUnit("target")
         print(("  result: kill=%s loot=%s starter=%s rare=%s counters: %s"):format(tostring(r.kill), tostring(r.loot),

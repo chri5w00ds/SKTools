@@ -107,7 +107,7 @@ local STACKS = {
                 { key = "mongoose", id = 1495, name = "Mongoose Bite", fallbackIcon = "Interface\\Icons\\Ability_Hunter_SwiftStrike" },
             },
             finisher = false,
-            crescent = true,     -- the range crescent sits where the combo points would be
+            crescent = true,     -- the range sections sit where the combo points do
         },
     },
 }
@@ -822,14 +822,10 @@ local function Layout()
     local size, gap = db.size, db.gap
     ccSpot = nil
     if cacheHow == "sktools" then
-        -- left of the combo points / crescent: Shred over Claw almost touching; Bite is a bigger
+        -- left of the level box (the combo points / range sections are over the bar now; a Shaman's
+        -- totem timers still stand here): Shred over Claw almost touching; Bite is a bigger
         -- icon laid over the middle of the pair, leaving 30% of each showing at the ends
         local reach = (ns.Combo and ns.Combo.LeftReach and ns.Combo.LeftReach()) or 18
-        -- a Hunter has the range crescent there instead of the combo points, and it is wider
-        if PlayerClass() == "HUNTER" and ns.Crescent and ns.Crescent.Settings then
-            local z = ns.Crescent.Settings()
-            reach = 32 * ((z and z.size or 46) / 46) + 2
-        end
         -- a Shaman has the totem timers there
         if PlayerClass() == "SHAMAN" and ns.Totems then reach = ns.Totems.LeftReach() + 2 end
         ownBite = math.floor((2 * size + STACK_GAP) * 0.7 + 0.5)
@@ -1186,8 +1182,7 @@ local function Update()
         else
             holder:SetPoint("TOP", plate, "CENTER", db.x, -14 + db.y)
         end
-        -- the range crescent, when this class has one, is the one that moves the CC icon
-        if db.moveCC ~= false and ccSpot and not (st and st.crescent) then PushCC(plate) else ReleaseCC() end
+        if db.moveCC ~= false and ccSpot then PushCC(plate) else ReleaseCC() end
         holder:Show()
     else
         HideStack()

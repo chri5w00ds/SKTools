@@ -21,9 +21,10 @@
   timer are therefore only ever handed to status bars, and text is only ever set
   with SetText / SetFormattedText, never compared or calculated with.
 
-  The combo points, Hunter crescent, Claw/Shred and Bite icons (Combo.lua,
-  Crescent.lua, Feral.lua) hang on the left of the bar, and the quest counters and
-  the quest-starter icon (Marks.lua) are drawn here; they find us through ns.Plates.
+  The class bar - combo points (Combo.lua) or a Hunter's range sections
+  (Crescent.lua) - sits over the top edge of the bar; the Claw/Shred and Bite
+  icons (Feral.lua) hang on the left, and the quest counters and the
+  quest-starter icon (Marks.lua) are drawn here; they find us through ns.Plates.
 ---------------------------------------------------------------------------]]
 
 local ADDON_NAME, ns = ...
@@ -45,11 +46,9 @@ ns.PLATES_DEFAULTS = {
     levelGap    = 0,             -- bar to level box: 0 = joined to the bar
     eliteIcon   = true,          -- the game's elite dragon left of the name: gold = elite or boss, silver = rare
     levelColors = true,          -- the level number coloured like the game does: red, orange, yellow, green; white = no XP
-    gcd         = true,          -- GCD meter in your target's level box: a dark radial sweep while it runs
     range30     = true,          -- blue brackets in an enemy's level box while it is in range of your 30-yard spells
     range30Berry = false,        -- (Berry Mode keeps its own on / off for them, off until turned on)
     range30Color = { 0.5, 0.83, 1 },
-    gcdDark     = 85,            -- how dark the sweep is (%); a white edge rides it and the box gets a white frame
     cast        = true,
     castHeight  = 18,
     castGap     = 2,
@@ -78,10 +77,9 @@ ns.PLATES_DEFAULTS = {
     blink       = true,                     -- an icon blinks for the last seconds of its time
     blinkSeconds = 3,
     debuffX     = 0,                        -- Blizzard's debuff row, when it stands in: nudge left or right
-    swing       = true,                     -- swing timer strip above the target's bar, under the debuffs
+    -- (the swing timer's settings, for the resource bars' top line in Cooldowns\Panes.lua; the plates
+    -- no longer show a swing strip)
     swingHeight = 4,
-    swingColor  = { 0.10, 0.10, 0.11 },     -- the strip itself: one colour, a little see-through
-    swingAlpha  = 0.8,
     swingRed    = { 0.88, 0.15, 0.12 },     -- ranged: the last moments of the swing (stand still)
     swingWindow = 0.5,                      -- ...how long that is, in seconds
     hideBlizzAuras = true,                  -- Blizzard's own buff and debuff rows are hidden (the CC icon stays)
@@ -123,9 +121,6 @@ local LogPlate         -- set in "Events"
 local LevelColor       -- set beside Static
 local EliteIcon        -- set beside Static
 local ReadoutSize      -- set beside Layout
--- the swing strip is pulled in at each end so its white outline's outer edge lines up with where the
--- bar's rounded corners meet its flat top (PlateMask/PlateBorder: 4 of 512 px), plus the outline's 1
-local function SwingInset(w) return w * 4 / 512 + 1 end
 
 local function Clamp(v) return math.max(0, math.min(1, v)) end
 
@@ -237,10 +232,12 @@ local function Quiet(obj, pl)
     obj.ownBusy = false
 end
 
--- how far above the bar the debuff row starts: clear of the swing timer strip when that is on
+-- how far above the bar the debuff row starts: clear of the class bar (combo points, a Hunter's
+-- range sections), which sits over the bar's top edge, for the classes that have one
 AuraLift = function()
-    if db.swing == false then return 2 end
-    return 2 + (db.swingHeight or 4) + 3
+    local up = ns.ClassBarReach and ns.ClassBarReach() or 0
+    if up <= 0 then return 2 end
+    return up + 3
 end
 
 -- hands one Blizzard object back (alpha restored, no longer kept hidden)
@@ -305,6 +302,45 @@ local function RestorePlate(pl)
     end
 end
 
+-- Blizzard's debuff icons, as wide as it draws them (measured when the game lets us; its usual size until then)
+local blizzIconW = 20
+local function BlizzIconWidth(dl)
+    pcall(function()
+        for _, ch in ipairs({ dl:GetChildren() }) do
+            local w = ch.GetWidth and ch:GetWidth()
+            if type(w) == "number" and w > 4 and ch.IsShown and ch:IsShown() then blizzIconW = w; return end
+        end
+    end)
+    return blizzIconW
+end
+-- Blizzard's debuff row sized so its icons come out at our icon size (the Icon size slider)
+local function SizeBlizzDebuffs(pl, dl)
+    pcall(function()
+        local fe = pl.frame:GetEffectiveScale()
+        local parent = dl:GetParent()
+        local pe = parent and parent:GetEffectiveScale()
+        if type(fe) ~= "number" or type(pe) ~= "number" or pe <= 0 then return end
+        local want = (db.auraSize or 20) * fe / (BlizzIconWidth(dl) * pe)
+        if math.abs((dl:GetScale() or 1) - want) > 0.001 then
+            dl.ownPlacing = true
+            dl:SetScale(want)
+            dl.ownPlacing = false
+        end
+        pl.dlScale = want
+    end)
+end
+
+-- where Blizzard's (scaled) row goes: above our bar at the left, offsets turned into the row's own units
+local function BlizzDebuffPoint(pl, dl)
+    local k = 1
+    pcall(function()
+        local fe, de = pl.frame:GetEffectiveScale(), dl:GetEffectiveScale()
+        if type(fe) == "number" and type(de) == "number" and de > 0 then k = fe / de end
+    end)
+    dl:ClearAllPoints()
+    dl:SetPoint("BOTTOMLEFT", pl.frame, "TOPLEFT", (db.debuffX or 0) * k, AuraLift() * k)
+end
+
 -- Blizzard's own debuff row, when it is the one showing: above the bar at the left if it lets us
 local function PlaceBlizzDebuffs(pl)
     if not pl.auraBlocked or db.auras == false then return end
@@ -313,11 +349,9 @@ local function PlaceBlizzDebuffs(pl)
     local dl = type(af) == "table" and af.DebuffListFrame
     if type(dl) ~= "table" then return end
     local function put()
+        SizeBlizzDebuffs(pl, dl)
         dl.ownPlacing = true
-        local ok, err = pcall(function()
-            dl:ClearAllPoints()
-            dl:SetPoint("BOTTOMLEFT", pl.frame, "TOPLEFT", db.debuffX or 0, AuraLift())
-        end)
+        local ok, err = pcall(BlizzDebuffPoint, pl, dl)
         pl.dlMove = ok and "accepted" or ("refused: " .. tostring(err))
         dl.ownPlacing = false
     end
@@ -327,10 +361,7 @@ local function PlaceBlizzDebuffs(pl)
         pcall(hooksecurefunc, dl, "SetPoint", function(self)
             if not self.ownPlacing and pl.auraBlocked and pl.unit and plates[pl.plate] == pl then
                 self.ownPlacing = true
-                pcall(function()
-                    self:ClearAllPoints()
-                    self:SetPoint("BOTTOMLEFT", pl.frame, "TOPLEFT", db.debuffX or 0, AuraLift())
-                end)
+                pcall(BlizzDebuffPoint, pl, self)
                 self.ownPlacing = false
             end
         end)
@@ -365,7 +396,7 @@ local function PlaceBlizzDebuffs(pl)
     end
 end
 
--- Blizzard's shared crowd-control icon stays, but moves to sit under our cast bar
+-- Blizzard's shared crowd-control icon stays, but moves to sit above the right end of our health bar
 local ccSaved = setmetatable({}, { __mode = "k" })
 local function PlaceCC(pl)
     -- first, and on its own: in combat the game refuses to let addons measure nameplate pieces
@@ -397,9 +428,9 @@ local function PlaceCC(pl)
     pl.cc = cc
     pcall(function()
         cc:ClearAllPoints()
-        -- over the right-hand end of the cast bar, whether or not anything is being cast
-        cc:SetPoint("RIGHT", pl.frame, "BOTTOMRIGHT", -2, -(db.castGap + db.castHeight / 2))
-        if cc.SetFrameLevel then cc:SetFrameLevel(pl.cast:GetFrameLevel() + 10) end
+        -- above the right-hand end of the health bar, level with the bottom of your debuffs
+        cc:SetPoint("BOTTOMRIGHT", pl.frame, "TOPRIGHT", 0, AuraLift())
+        if cc.SetFrameLevel then cc:SetFrameLevel(pl.frame:GetFrameLevel() + 10) end
     end)
 end
 local function ReleaseCC(pl)
@@ -510,38 +541,6 @@ local function Create(plate)
 
     pl.auras = {}
 
-    -- swing timer: a thin strip over the bar (not over the level box) with a pip that travels along it
-    local sw = CreateFrame("Frame", nil, f)
-    sw:SetFrameLevel(f:GetFrameLevel() + 5)
-    sw.bg = sw:CreateTexture(nil, "BACKGROUND"); sw.bg:SetAllPoints()
-    sw.red = sw:CreateTexture(nil, "BORDER")
-    sw.red:SetPoint("TOPLEFT"); sw.red:SetPoint("BOTTOMLEFT")
-    -- a very thin white outline round the whole strip, just outside it (so the strip keeps its height)
-    sw.lines = {}
-    for i = 1, 4 do
-        local l = sw:CreateTexture(nil, "ARTWORK", nil, -1)
-        l:SetColorTexture(1, 1, 1, 0.9)
-        sw.lines[i] = l
-    end
-    sw.place = function(T)          -- T: one screen pixel (see SnapHair)
-        local L = sw.lines
-        for i = 1, 4 do L[i]:ClearAllPoints() end
-        L[1]:SetPoint("BOTTOMLEFT", sw, "TOPLEFT", -T, 0); L[1]:SetPoint("BOTTOMRIGHT", sw, "TOPRIGHT", T, 0); L[1]:SetHeight(T)
-        L[2]:SetPoint("TOPLEFT", sw, "BOTTOMLEFT", -T, 0); L[2]:SetPoint("TOPRIGHT", sw, "BOTTOMRIGHT", T, 0); L[2]:SetHeight(T)
-        L[3]:SetPoint("TOPRIGHT", sw, "TOPLEFT", 0, 0); L[3]:SetPoint("BOTTOMRIGHT", sw, "BOTTOMLEFT", 0, 0); L[3]:SetWidth(T)
-        L[4]:SetPoint("TOPLEFT", sw, "TOPRIGHT", 0, 0); L[4]:SetPoint("BOTTOMLEFT", sw, "BOTTOMRIGHT", 0, 0); L[4]:SetWidth(T)
-    end
-    sw.place(1)
-    -- the marker: a tall faceted diamond, its centre raised towards you (Media\SwingDiamond.tga, 64x128),
-    -- drawn smooth and free of the pixel grid so it glides rather than steps
-    sw.pip = sw:CreateTexture(nil, "OVERLAY")
-    pcall(sw.pip.SetTexture, sw.pip, MEDIA .. "SwingDiamond", nil, nil, "TRILINEAR")
-    if not sw.pip.GetTexture or sw.pip:GetTexture() == nil then sw.pip:SetTexture(MEDIA .. "SwingDiamond") end
-    if sw.pip.SetSnapToPixelGrid then pcall(sw.pip.SetSnapToPixelGrid, sw.pip, false) end
-    if sw.pip.SetTexelSnappingBias then pcall(sw.pip.SetTexelSnappingBias, sw.pip, 0) end
-    sw:Hide()
-    pl.swing = sw
-
     -- Blizzard enlarges the selected plate itself; the moment it does, ours is put right
     -- again instead of waiting for the next sweep
     if hooksecurefunc and plate.SetScale then
@@ -589,28 +588,6 @@ local function Create(plate)
         lv.lines[1]:AddMaskTexture(lv.join); lv.lines[2]:AddMaskTexture(lv.join)
         lv.lines[4]:Hide()
     end
-    -- GCD meter: a dark radial sweep over the box while your global cooldown runs, receding clockwise
-    -- (as on SKTools-ESO's skill bars), with a white line on its edge and a white frame round the box.
-    -- The game's own cooldown spiral draws it, so it runs from the
-    -- game's timer when the numbers are hidden (in combat).
-    local g = CreateFrame("Frame", nil, lv)
-    pcall(g.SetClipsChildren, g, true)          -- the sweep stays inside the box
-    local okS, sw = pcall(CreateFrame, "Cooldown", nil, g, "CooldownFrameTemplate")
-    if not okS or not sw then sw = CreateFrame("Cooldown", nil, g) end
-    sw:SetAllPoints(g)
-    pcall(sw.SetDrawEdge, sw, true)             -- a white line rides the sweep's moving edge
-    pcall(sw.SetDrawBling, sw, false)
-    pcall(sw.SetHideCountdownNumbers, sw, true)
-    pcall(sw.SetSwipeTexture, sw, SOLID)
-    pcall(sw.SetEdgeTexture, sw, "Interface\\Cooldown\\edge")
-    pcall(sw.SetEdgeColor, sw, 1, 1, 1, 1)
-    g.sweep = sw
-    g:Hide()
-    lv.gcd = g
-    -- and a white frame round the box while it runs, so the GCD shows from the corner of your eye
-    g.ring = CreateFrame("Frame", nil, lv)
-    g.ring.lines = Lines(g.ring, 1, 1, 1, 1, 2)
-    g.ring:Hide()
     -- the 30-yard brackets: an L in each corner, just inside the box, each with a dark outline
     do
         local r = CreateFrame("Frame", nil, lv)
@@ -629,26 +606,43 @@ local function Create(plate)
     lv.text = Text(lv.top, 10, "CENTER")
     pl.lv = lv
 
-    -- kill count above the level box, loot count below it
+    -- the quest markers: one group round the level box (moved and sized as one), each marker on a
+    -- soft dark smoke instead of a box: the quest-item icon on top, the kill count above the box,
+    -- the loot count below it
+    local mk = CreateFrame("Frame", nil, f)
+    mk:SetFrameLevel(f:GetFrameLevel() + 6)
+    pl.markGroup = mk
+    local function Smoke(owner)
+        local t = mk:CreateTexture(nil, "BACKGROUND")
+        t:SetTexture(MEDIA .. "Smoke")
+        t:SetVertexColor(0, 0, 0, 1)
+        owner.smoke = t
+        return t
+    end
     local function Counter(icon)
-        local c = CreateFrame("Frame", nil, f)
-        c:SetFrameLevel(f:GetFrameLevel() + 2)
-        c.bg = c:CreateTexture(nil, "BACKGROUND")
-        c.bg:SetTexture(SOLID); c.bg:SetAllPoints()
-        Gradient(c.bg, { 0.25, 0.25, 0.25 }, 0.5)
-        c.lines = Lines(c, 0.75, 0.77, 0.80, 1, 1)
+        local c = CreateFrame("Frame", nil, mk)
+        c:SetFrameLevel(mk:GetFrameLevel() + 1)
+        Smoke(c)
         c.icon = c:CreateTexture(nil, "ARTWORK")
         c.icon:SetTexture(MEDIA .. icon)
-        c.text = Text(c, 10, "RIGHT")
-        c:Hide()
+        c.text = Text(c, 10, "LEFT")
+        c:SetScript("OnShow", function(self) self.smoke:Show() end)
+        c:SetScript("OnHide", function(self) self.smoke:Hide() end)
+        c:Hide(); c.smoke:Hide()
         return c
     end
     pl.kill = Counter("Kill")
     pl.loot = Counter("Loot")
 
-    pl.starter = f:CreateTexture(nil, "OVERLAY")
-    pl.starter:SetTexture(MEDIA .. "Starter")
-    pl.starter:Hide()
+    local st = CreateFrame("Frame", nil, mk)
+    st:SetFrameLevel(mk:GetFrameLevel() + 1)
+    Smoke(st)
+    st.tex = st:CreateTexture(nil, "ARTWORK")
+    st.tex:SetTexture(MEDIA .. "Starter"); st.tex:SetAllPoints()
+    st:SetScript("OnShow", function(self) self.smoke:Show() end)
+    st:SetScript("OnHide", function(self) self.smoke:Hide() end)
+    st:Hide(); st.smoke:Hide()
+    pl.starter = st
 
     -- cast bar under the health bar
     local c = CreateFrame("Frame", nil, f)
@@ -656,21 +650,24 @@ local function Create(plate)
     c.bg = c:CreateTexture(nil, "BACKGROUND")
     c.bg:SetTexture(SOLID); c.bg:SetAllPoints()
     Gradient(c.bg, { 0.25, 0.25, 0.25 }, 0.5)
+    -- the spell's icon on the right; the colour runs from it to the left end and recedes towards it
+    -- as the cast goes on (full at the start, gone at the end)
     c.icon = c:CreateTexture(nil, "ARTWORK")
-    c.icon:SetPoint("TOPLEFT"); c.icon:SetPoint("BOTTOMLEFT")
+    c.icon:SetPoint("TOPRIGHT"); c.icon:SetPoint("BOTTOMRIGHT")
     c.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
     c.yellow = CreateFrame("StatusBar", nil, c)
     c.yellow:SetStatusBarTexture(SOLID)
-    c.yellow:SetPoint("TOPLEFT", c.icon, "TOPRIGHT"); c.yellow:SetPoint("BOTTOMRIGHT")
+    c.yellow:SetPoint("TOPLEFT"); c.yellow:SetPoint("BOTTOMRIGHT", c.icon, "BOTTOMLEFT")
     c.orange = CreateFrame("StatusBar", nil, c)
     c.orange:SetStatusBarTexture(SOLID)
-    c.orange:SetPoint("TOPLEFT", c.icon, "TOPRIGHT"); c.orange:SetPoint("BOTTOMRIGHT")
+    c.orange:SetPoint("TOPLEFT"); c.orange:SetPoint("BOTTOMRIGHT", c.icon, "BOTTOMLEFT")
+    for _, b in ipairs({ c.yellow, c.orange }) do if b.SetReverseFill then b:SetReverseFill(true) end end
     c.orange:SetFrameLevel(c.yellow:GetFrameLevel() + 1)
     c.lines = Lines(c, 0, 0, 0, 1, 1)
     local ct = CreateFrame("Frame", nil, c)
     ct:SetAllPoints(); ct:SetFrameLevel(c.orange:GetFrameLevel() + 2)
-    c.name = Text(ct, 11, "LEFT")
-    c.time = Text(ct, 11, "RIGHT")
+    c.name = Text(ct, 11, "RIGHT")
+    c.time = Text(ct, 11, "LEFT")
     c:Hide()
     pl.cast = c
 
@@ -702,11 +699,9 @@ SnapHair = function(pl)
     end
     local lv = pl.lv
     Group(lv and lv.lines, 1)
-    Group(lv and lv.gcd and lv.gcd.ring and lv.gcd.ring.lines, 2)
     Group(pl.kill and pl.kill.lines, 1)
     Group(pl.loot and pl.loot.lines, 1)
     Group(pl.cast and pl.cast.lines, 1)
-    if pl.swing and pl.swing.place then pl.swing.place(u) end
     for _, t in ipairs({ pl.outline, pl.berryEdge }) do
         local parent = t and t:GetParent()
         if parent then
@@ -714,11 +709,11 @@ SnapHair = function(pl)
             t:SetPoint("TOPLEFT", parent, "TOPLEFT", -u, u); t:SetPoint("BOTTOMRIGHT", parent, "BOTTOMRIGHT", u, -u)
         end
     end
-    -- the 30-yard brackets: a 1 px coloured L in a 3 px dark one, 3 px in from each corner
+    -- the 30-yard brackets: a 2 px coloured L in a 4 px dark one, 3 px in from each corner
     local r = lv and lv.r30
     if r and r.size then
         local lw, h = r.size[1], r.size[2]
-        local inset, t = 3 * u, u
+        local inset, t = 3 * u, 2 * u
         local arm = math.max(4 * u, math.floor(math.min(lw, h) * 0.32 / u) * u)
         local corners = { { "TOPLEFT", 1, -1 }, { "TOPRIGHT", -1, -1 }, { "BOTTOMLEFT", 1, 1 }, { "BOTTOMRIGHT", -1, 1 } }
         for c, k in ipairs(corners) do
@@ -732,6 +727,20 @@ SnapHair = function(pl)
             end
         end
     end
+end
+
+-- the quest-item icon: the top of the marker group, above the kill count (above the box when there is none),
+-- centred on the box's middle line like the counts
+local function PlaceStarter(pl)
+    local st = pl.starter
+    st:ClearAllPoints()
+    st:SetPoint("BOTTOM", pl.kill:IsShown() and pl.kill or pl.markGroup, "TOP", 0, 3)
+end
+-- a count: as wide as its icon and number together, so it sits centred and grows out both ways
+local function FitCounter(c)
+    local tw = 0
+    pcall(function() tw = c.text:GetStringWidth() or 0 end)
+    c:SetWidth(11 + tw)
 end
 
 local function Layout(pl)
@@ -768,11 +777,6 @@ local function Layout(pl)
     local OVER = (lv.joinOk and (db.levelGap or 0) == 0) and (math.ceil(w * 7 / 512) + 1) or 0
     lv.lines[4]:SetShown(OVER == 0)
     lv:ClearAllPoints(); lv:SetPoint("RIGHT", f, "LEFT", OVER - db.levelGap, 0); lv:SetSize(lw + OVER, h)
-    local g = lv.gcd
-    g:ClearAllPoints(); g:SetPoint("TOPLEFT", lv, "TOPLEFT", 1, -1); g:SetSize(lw - 2, h - 2)
-    g:SetFrameLevel(lv:GetFrameLevel() + 3)
-    g.ring:ClearAllPoints(); g.ring:SetPoint("TOPLEFT", lv, "TOPLEFT", 0, 0); g.ring:SetSize(lw, h)
-    g.ring:SetFrameLevel(lv:GetFrameLevel() + 5)
     do -- the 30-yard brackets: just inside the corners, arms about a third of the box's short side
         local r = lv.r30
         r:ClearAllPoints(); r:SetPoint("TOPLEFT", lv, "TOPLEFT", 0, 0); r:SetSize(lw, h)
@@ -784,44 +788,47 @@ local function Layout(pl)
     SnapHair(pl)
     local small
     local small = math.max(8, db.fontSize - 1)        -- the level number and the cast timer
-    lv.text:ClearAllPoints(); lv.text:SetPoint("CENTER", lv, "LEFT", lw / 2, 0)
-    lv.text:SetWidth(lw - 2)
+    -- centred in the box: one pixel right of lw / 2 (the box's lines run a little way into the bar's
+    -- rounded corner; 3 px over was too far). Its own width: a fixed one put the digits a pixel off.
+    lv.text:ClearAllPoints(); lv.text:SetPoint("CENTER", lv, "LEFT", lw / 2 + 1, 0)
+    lv.text:SetWidth(0)
     lv.text:SetFont(FONT, small, "OUTLINE")
 
+    -- the quest markers: the group sits on the level box (its centre), shifted and sized as one
+    local M = ns.Marks and ns.Marks.db or {}
+    local gs = math.max(0.5, math.min(2, M.groupScale or 1))
+    local mk = pl.markGroup
+    mk:SetScale(gs)
+    mk:ClearAllPoints(); mk:SetPoint("CENTER", lv, "LEFT", (lw / 2 + (M.groupX or 0)) / gs, (M.groupY or 0) / gs)
+    mk:SetSize(lw, h)
+    local smoke = M.smoke or 0.6
+    -- the kill / loot counts: the icon at the box's left edge, the count straight after it, never cut short
     for _, c in ipairs({ pl.kill, pl.loot }) do
-        c:SetSize(lw, 14)
-        c.icon:ClearAllPoints(); c.icon:SetSize(10, 10); c.icon:SetPoint("LEFT", c, "LEFT", 3, 0)
-        c.text:ClearAllPoints(); c.text:SetPoint("RIGHT", c, "RIGHT", -3, 0); c.text:SetWidth(lw - 16)
+        c:SetHeight(14); FitCounter(c)
+        c.icon:ClearAllPoints(); c.icon:SetSize(10, 10); c.icon:SetPoint("LEFT", c, "LEFT", 0, 0)
+        c.text:ClearAllPoints(); c.text:SetPoint("LEFT", c.icon, "RIGHT", 1, 0); c.text:SetWidth(0)
+        c.text:SetJustifyH("LEFT")
+        if c.text.SetWordWrap then c.text:SetWordWrap(false) end
         c.text:SetFont(FONT, 10, "OUTLINE")
+        -- the smoke: a soft dark patch a little bigger than icon and count together
+        c.smoke:ClearAllPoints(); c.smoke:SetPoint("TOPLEFT", c.icon, "TOPLEFT", -8, 6)
+        c.smoke:SetPoint("BOTTOMRIGHT", c.text, "BOTTOMRIGHT", 8, -6)
+        c.smoke:SetAlpha(smoke)
     end
-    local sw, sh = pl.swing, db.swingHeight or 4
-    local si = SwingInset(w)
-    sw:ClearAllPoints(); sw:SetPoint("BOTTOMLEFT", f, "TOPLEFT", si, 3); sw:SetSize(w - 2 * si, sh)
-    local sc = db.swingColor or { 0.78, 0.80, 0.83 }
-    sw.bg:SetColorTexture(sc[1], sc[2], sc[3], db.swingAlpha or 0.35)
-    local sr = db.swingRed or { 0.88, 0.15, 0.12 }
-    -- darker towards the left end (where the swing finishes), full red at its right edge
-    local redDone = false
-    if sw.red.SetGradient and _G.CreateColor then
-        sw.red:SetColorTexture(1, 1, 1, 0.85)
-        redDone = pcall(sw.red.SetGradient, sw.red, "HORIZONTAL",
-            CreateColor(sr[1] * 0.3, sr[2] * 0.3, sr[3] * 0.3, 1), CreateColor(sr[1], sr[2], sr[3], 1))
-    end
-    if not redDone then sw.red:SetColorTexture(sr[1], sr[2], sr[3], 0.85) end
-    sw.pip:SetSize(sh * 2, sh * 4.5)                -- 8 x 18 on the default 4-high strip
-    pl.kill:ClearAllPoints(); pl.kill:SetPoint("BOTTOMLEFT", lv, "TOPLEFT", 0, 2)
-    pl.loot:ClearAllPoints(); pl.loot:SetPoint("TOPLEFT", lv, "BOTTOMLEFT", 0, -2)
-
-    -- the quest-item icon: over the right end of the debuff row (which fills from the left), its
-    -- right edge on the bar's right end and its bottom level with the debuffs' bottom
-    local qs = 18
-    pl.starter:ClearAllPoints(); pl.starter:SetSize(qs, qs); pl.starter:SetPoint("BOTTOMRIGHT", f, "TOPRIGHT", 0, AuraLift())
+    pl.starter:SetSize(18, 18)
+    pl.starter.smoke:ClearAllPoints(); pl.starter.smoke:SetPoint("CENTER", pl.starter, "CENTER")
+    pl.starter.smoke:SetSize(34, 30); pl.starter.smoke:SetAlpha(smoke)
+    -- centred on the box's middle line, above and below it
+    pl.kill:ClearAllPoints(); pl.kill:SetPoint("BOTTOM", pl.markGroup, "TOP", 0, 2)
+    pl.loot:ClearAllPoints(); pl.loot:SetPoint("TOP", pl.markGroup, "BOTTOM", 0, -2)
+    -- the quest-item icon: on top, above the kill count (above the box when there is none)
+    PlaceStarter(pl)
 
     local c, ch = pl.cast, db.castHeight
     c:ClearAllPoints(); c:SetPoint("TOPLEFT", f, "BOTTOMLEFT", 0, -db.castGap); c:SetSize(w, ch)
     c.icon:SetWidth(ch)
-    c.name:ClearAllPoints(); c.name:SetPoint("LEFT", c.icon, "RIGHT", 5, 0); c.name:SetWidth(w - ch - 40)
-    c.time:ClearAllPoints(); c.time:SetPoint("RIGHT", c, "RIGHT", -5, 0)
+    c.name:ClearAllPoints(); c.name:SetPoint("RIGHT", c.icon, "LEFT", -5, 0); c.name:SetWidth(w - ch - 40)
+    c.time:ClearAllPoints(); c.time:SetPoint("LEFT", c, "LEFT", 5, 0)
     c.name:SetFont(FONT, db.fontSize, "OUTLINE")
     c.time:SetFont(FONT, small, "OUTLINE")
     local cc, mc = db.castColor, db.castMeColor
@@ -831,8 +838,8 @@ end
 
 -- is this plate's unit your target (or action targeting's pick)? Asked first by comparing plate
 -- frames: the game hands out the target's plate, and a frame is never a hidden value. Asking
--- UnitIsUnit can come back hidden in combat, which used to read as "no": no target size, no swing
--- timer, no GCD meter in a fight. That is only the fallback now.
+-- UnitIsUnit can come back hidden in combat, which used to read as "no": no target size in a fight.
+-- That is only the fallback now.
 local function PlateIs(unit, token)
     if C_NamePlate and C_NamePlate.GetNamePlateForUnit then
         local okP, tp = pcall(C_NamePlate.GetNamePlateForUnit, token)
@@ -1073,7 +1080,7 @@ local function Cast(pl)
         local E = _G.Enum
         local interp = E and E.StatusBarInterpolation and E.StatusBarInterpolation.Immediate
         local dir = E and E.StatusBarTimerDirection
-        dir = dir and (channel and dir.RemainingTime or dir.ElapsedTime)
+        dir = dir and dir.RemainingTime              -- casts and channels alike: the colour recedes
         ok = pcall(c.yellow.SetTimerDuration, c.yellow, dur, interp, dir)
         pcall(c.orange.SetTimerDuration, c.orange, dur, interp, dir)
     end
@@ -1512,28 +1519,6 @@ local function SwingNow()
     return "melee", p, 0
 end
 
-local function Swing(pl)
-    local sw = pl.swing
-    if not sw then return end
-    if db.swing == false or not pl.isTarget then
-        if sw:IsShown() then sw:Hide() end
-        return
-    end
-    local what, p, red = SwingNow()
-    if not what then sw:Hide(); return end
-    local kind = what == "ranged" and SWING_RANGED or SWING_MAIN
-    local w = db.width - 2 * SwingInset(db.width)
-    if kind == SWING_RANGED then
-        sw.red:SetWidth(math.max(1, w * red))
-        sw.red:Show()
-    else
-        sw.red:Hide()
-    end
-    sw.pip:ClearAllPoints(); sw.pip:SetPoint("CENTER", sw, "LEFT", p * w, 0)
-    sw.kind, sw.at = kind, p
-    sw:Show()
-end
-
 ----------------------------------------------------------------------
 -- Quest counters and the quest-starter icon (called by Marks.lua)
 ----------------------------------------------------------------------
@@ -1541,7 +1526,7 @@ end
 local function CounterText(list)
     local parts = {}
     for i, n in ipairs(list) do parts[i] = tostring(math.max(0, n)) end
-    return table.concat(parts, "-")
+    return table.concat(parts, "/")                -- one number per item needed: "99", or "99/99" for two
 end
 
 local function ApplyMarks(pl)
@@ -1555,7 +1540,7 @@ local function ApplyMarks(pl)
     local counts = r.counts or {}
     local function Show(c, list)
         if mdb.counters and list and #list > 0 then
-            c.text:SetText(CounterText(list)); c:Show()
+            c.text:SetText(CounterText(list)); FitCounter(c); c:Show()
         else
             c:Hide()
         end
@@ -1563,6 +1548,7 @@ local function ApplyMarks(pl)
     Show(pl.kill, counts.kill)
     Show(pl.loot, counts.loot)
     pl.starter:SetShown(r.starter and mdb.show and mdb.show.starter and true or false)
+    PlaceStarter(pl)
 end
 
 ----------------------------------------------------------------------
@@ -1587,7 +1573,6 @@ end
 
 local function Release(pl)
     pl.frame:Hide()
-    if pl.swing then pl.swing:Hide() end
     pl.cast:Hide()
     ReleaseCC(pl)
     RestorePlate(pl)
@@ -1772,92 +1757,6 @@ end
 -- Events
 ----------------------------------------------------------------------
 
-----------------------------------------------------------------------
--- GCD meter (your target's level box)
-----------------------------------------------------------------------
-
-local GCD_SPELL = 61304          -- the game's own "global cooldown" spell
-local gcd = { how = "idle" }     -- start/dur when the game tells us; obj when it only gives its timer
-local ReadGcd
-
--- ask the game where the GCD is: after you cast, and whenever cooldowns change. In order:
---   1. the game's own "global cooldown" spell (Forever may not have it)
---   2. the spell you just cast: its cooldown is the GCD, unless it has a longer one of its own
---   3. a guess when you cast: 1 s for energy users, else 1.5 s shortened by haste
--- When the game keeps the numbers to itself (in combat), its timer object for 1 or 2 drives the meter.
-local function TryCooldown(id, src, castSpell)
-    local ok, info = pcall(C_Spell.GetSpellCooldown, id)
-    if not ok or type(info) ~= "table" then gcd.last = src .. ": no answer"; return false end
-    local st, du = Plain(info.startTime), Plain(info.duration)
-    if type(st) == "number" and type(du) == "number" then
-        if du <= 0 or GetTime() >= st + du then gcd.last = src .. ": nothing running"; return false end
-        if castSpell and du > 1.6 then gcd.last = src .. ": its own cooldown"; return false end
-        gcd.how, gcd.start, gcd.dur, gcd.obj, gcd.src = "plain", st, du, nil, src
-        return true
-    end
-    -- hidden numbers: the game's timer object. Not for a cast spell, whose timer may be its own
-    -- longer cooldown: the guess, which starts at the cast like the GCD, is surer there
-    if castSpell then gcd.last = src .. ": numbers hidden"; return false end
-    if C_Spell.GetSpellCooldownDuration then
-        local ok2, obj = pcall(C_Spell.GetSpellCooldownDuration, id)
-        if ok2 and obj then
-            gcd.how, gcd.obj, gcd.since, gcd.src = "timer", obj, GetTime(), src .. " (hidden numbers)"
-            return true
-        end
-    end
-    gcd.last = src .. ": numbers hidden, no timer"
-    return false
-end
-local function GcdGuess()
-    local okP, pt = pcall(UnitPowerType, "player")
-    if okP and Plain(pt) == ((Enum and Enum.PowerType and Enum.PowerType.Energy) or 3) then return 1.0 end
-    local okH, haste = pcall(_G.UnitSpellHaste or function() return 0 end, "player")
-    haste = okH and Plain(haste) or 0
-    return math.max(1.0, 1.5 / (1 + (type(haste) == "number" and haste or 0) / 100))
-end
-ReadGcd = function(castId)
-    if not (C_Spell and C_Spell.GetSpellCooldown) then return end
-    if TryCooldown(GCD_SPELL, "GCD spell") then return end
-    castId = Plain(castId)
-    if type(castId) ~= "number" then return end
-    if TryCooldown(castId, "spell cast (" .. castId .. ")", true) then return end
-    gcd.how, gcd.start, gcd.dur, gcd.obj, gcd.src = "plain", GetTime(), GcdGuess(), nil, "guess"
-end
-
--- the meter on one plate: only your target's, only while a GCD runs
--- the GCD meter's switch: its own in Berry Mode (off there until turned on), as the newer features have
-local function GcdOn()
-    if not db then return false end
-    if ns.BerryMode and ns.BerryMode() then return db.gcdBerry == true end
-    return db.gcd ~= false
-end
-
-local function GcdDraw(pl)
-    local g = pl.lv.gcd
-    local function Off() if g:IsShown() then g:Hide(); g.ring:Hide() end; g.key = nil end
-    if not GcdOn() or not pl.isTarget or gcd.how == "idle" then return Off() end
-    local now, sw = GetTime(), g.sweep
-    pcall(sw.SetSwipeColor, sw, 0, 0, 0, (db.gcdDark or 85) / 100)
-    if gcd.how == "plain" then
-        if now - gcd.start >= gcd.dur or now < gcd.start then gcd.how = "idle"; return Off() end
-        local key = gcd.start .. ":" .. gcd.dur
-        if g.key ~= key then g.key = key; pcall(sw.SetCooldown, sw, gcd.start, gcd.dur) end
-        pl.gcdPath = "numbers"
-    else
-        -- no GCD lasts 2 seconds: past that the timer is stale
-        if now - (gcd.since or 0) > 2 then gcd.how = "idle"; return Off() end
-        local key = "timer:" .. tostring(gcd.since)
-        if g.key ~= key then
-            g.key = key
-            if not (sw.SetCooldownFromDurationObject and pcall(sw.SetCooldownFromDurationObject, sw, gcd.obj)) then
-                pl.gcdPath = "none worked"; return Off()
-            end
-        end
-        pl.gcdPath = "the game's timer"
-    end
-    if not g:IsShown() then g:Show(); g.ring:Show() end
-end
-
 -- the last few plates added and removed, for /skt debug platelist
 local plateLog = {}
 LogPlate = function(what, unit)
@@ -1943,8 +1842,6 @@ driver:SetScript("OnUpdate", function(_, elapsed)
     for _, pl in pairs(active) do
         -- the hold below must count down even if something else about this plate fails
         pcall(ApplyScale, pl)
-        pcall(Swing, pl)
-        pcall(GcdDraw, pl)
         if pl.holdAge then
             -- a new plate shows on its first frame, once ApplyScale above has sized it. (It used to
             -- wait for the plate's size to settle, up to half a second; but the game removes and re-adds
@@ -1973,8 +1870,8 @@ driver:SetScript("OnUpdate", function(_, elapsed)
             elseif c.fallback then
                 local fb = c.fallback
                 local now = GetTime() * 1000
-                c.yellow:SetValue(fb.channel and (fb.e - (now - fb.s)) or now)
-                c.orange:SetValue(fb.channel and (fb.e - (now - fb.s)) or now)
+                c.yellow:SetValue(fb.e - (now - fb.s))      -- what is left: the colour recedes
+                c.orange:SetValue(fb.e - (now - fb.s))
                 c.time:SetFormattedText("%.1f", math.max(0, (fb.e - now) / 1000))
             end
         end)
@@ -2003,7 +1900,7 @@ local UNIT_EVENTS = {
 driver:RegisterEvent("PLAYER_LOGIN")
 for _, e in ipairs({ "NAME_PLATE_UNIT_ADDED", "NAME_PLATE_UNIT_REMOVED", "PLAYER_TARGET_CHANGED",
                      "PLAYER_SOFT_ENEMY_CHANGED", "PLAYER_SOFT_FRIEND_CHANGED", "PLAYER_SOFT_INTERACT_CHANGED",
-                     "PLAYER_SWING", "SPELL_UPDATE_COOLDOWN", "UNIT_SPELLCAST_SUCCEEDED", "PLAYER_LEVEL_UP" }) do
+                     "PLAYER_SWING", "UNIT_SPELLCAST_SUCCEEDED", "PLAYER_LEVEL_UP" }) do
     pcall(driver.RegisterEvent, driver, e)
 end
 for e in pairs(UNIT_EVENTS) do pcall(driver.RegisterEvent, driver, e) end
@@ -2017,13 +1914,15 @@ driver:SetScript("OnEvent", function(_, event, unit, arg2, arg3)
         -- 2.2.0: the level box joins the bar (the old default left a 4 px gap)
         -- keys from versions that are gone
         db.softScale, db.scaleHalf, db.gapJoined = nil, nil, nil
+        -- 3.35: the GCD meter and the swing strip are gone from the plates
+        db.gcd, db.gcdBerry, db.gcdDark, db.gcdAlpha = nil, nil, nil, nil
+        db.swing, db.swingColor, db.swingAlpha = nil, nil, nil
         RefreshAll()
         return
     end
     if not db then return end
     if event == "PLAYER_SWING" then OnSwing(unit, arg2, arg3); return end
-    if event == "SPELL_UPDATE_COOLDOWN" then ReadGcd(); return end
-    if event == "UNIT_SPELLCAST_SUCCEEDED" and unit == "player" then ReadGcd(arg3); OnCast(arg3); return end
+    if event == "UNIT_SPELLCAST_SUCCEEDED" and unit == "player" then OnCast(arg3); return end
     if event == "PLAYER_LEVEL_UP" then EachActive(Static); return end
     if event == "NAME_PLATE_UNIT_ADDED" then LogPlate("added", unit); Add(unit); return end
     if event == "NAME_PLATE_UNIT_REMOVED" then LogPlate("removed", unit); Remove(unit); return end
@@ -2086,6 +1985,98 @@ local function List(print)
     for _, l in ipairs(plateLog) do print("    " .. l) end
 end
 
+----------------------------------------------------------------------
+-- The settings' sample plate: built and laid out by the same code as the real ones, filled with
+-- example values. Its border is split: the left half as a plate looks normally, the right half
+-- as it looks on your target.
+----------------------------------------------------------------------
+
+local function Sample(parent)
+    local fake = CreateFrame("Frame", nil, parent)
+    fake:SetSize(1, 1)
+    local pl = Create(fake)
+    plates[fake] = nil                       -- never one of the game's plates
+    pl.sample = true
+    -- the two halves of the border, each clipped to its side of the bar's middle
+    local function Half(side)
+        local clip = CreateFrame("Frame", nil, pl.top)
+        pcall(clip.SetClipsChildren, clip, true)
+        clip:SetFrameLevel(pl.top:GetFrameLevel() + 1)
+        if side == "left" then
+            clip:SetPoint("TOPLEFT", pl.frame, "TOPLEFT", -4, 4); clip:SetPoint("BOTTOMRIGHT", pl.frame, "BOTTOM", 0, -4)
+        else
+            clip:SetPoint("TOPLEFT", pl.frame, "TOP", 0, 4); clip:SetPoint("BOTTOMRIGHT", pl.frame, "BOTTOMRIGHT", 4, -4)
+        end
+        local inner = CreateFrame("Frame", nil, clip)
+        inner:SetAllPoints(pl.frame)
+        return inner
+    end
+    local L, R = Half("left"), Half("right")
+    pl.border:SetParent(L)
+    pl.border:SetAllPoints(pl.frame)
+    pl.border:SetTexture(MEDIA .. "PlateBorder")
+    pl.border:SetVertexColor(0.75, 0.77, 0.80, 1)
+    pl.tOutline = R:CreateTexture(nil, "BORDER")
+    pl.tOutline:SetTexture(MEDIA .. "PlateOutline")
+    pl.tOutline:SetVertexColor(0, 0, 0, 1)
+    pl.tOutline:SetPoint("TOPLEFT", pl.frame, "TOPLEFT", -1, 1)
+    pl.tOutline:SetPoint("BOTTOMRIGHT", pl.frame, "BOTTOMRIGHT", 1, -1)
+    pl.tBorder = R:CreateTexture(nil, "OVERLAY")
+    pl.tBorder:SetAllPoints(pl.frame)
+    pl.tBorder:SetTexture(MEDIA .. "PlateBorderThick")
+    pl.tBorder:SetVertexColor(1, 1, 1, 1)
+    pl.name:SetText("Zhevra Runner")
+    return pl
+end
+
+-- lay the sample out from the settings as they are now, its bar centred on anchor
+local function PaintSample(pl, anchor, opt)
+    opt = opt or {}
+    Layout(pl)
+    local f = pl.frame
+    f:SetScale(1)
+    f:ClearAllPoints(); f:SetPoint("CENTER", anchor, "CENTER", 0, 0)
+    -- the bar: a melee mob at 77%, red in Berry Mode
+    local color = ns.BerryMode() and (db.berryColor or { 0.80, 0.10, 0.12 }) or ((db.colors and db.colors.melee) or { 0.25, 0.62, 0.30 })
+    Gradient(pl.bar:GetStatusBarTexture(), color)
+    pl.bar:SetMinMaxValues(0, 1); pl.bar:SetValue(0.77)
+    pl.red:SetAlpha(0)
+    pl.name:SetText("Zhevra Runner")
+    pl.pct:SetText("77%")
+    pl.elite:Hide(); pl.eliteBack:Hide()
+    pl.outline:Hide()
+    pl.lv.text:SetText("13")
+    pl.lv.text:SetTextColor(LevelColor(13))
+    -- the 30-yard corners
+    local r = pl.lv.r30
+    if r then
+        local c = db.range30Color or { 0.5, 0.83, 1 }
+        for i = 1, 8 do r.lit[i]:SetColorTexture(c[1], c[2], c[3], 1) end
+        r:SetShown(db.range30 ~= false)
+    end
+    -- a cast part done: the colour receded a third of the way towards the icon
+    local c = pl.cast
+    if db.cast ~= false then
+        pcall(c.icon.SetTexture, c.icon, "Interface\\Icons\\Spell_Nature_Lightning")
+        c.name:SetText("Lightning Bolt"); c.time:SetText("1.4")
+        c.yellow:SetMinMaxValues(0, 1); c.yellow:SetValue(0.65)
+        c.orange:SetMinMaxValues(0, 1); c.orange:SetValue(0.65); c.orange:SetAlpha(0)
+        c:Show()
+    else
+        c:Hide()
+    end
+    -- the quest markers at their widest; faint when they are turned off
+    local M = ns.Marks and ns.Marks.db or {}
+    pl.kill.text:SetText("99/99"); FitCounter(pl.kill); pl.kill:Show()
+    pl.loot.text:SetText("99/99"); FitCounter(pl.loot); pl.loot:Show()
+    pl.starter:Show()
+    PlaceStarter(pl)
+    pl.kill:SetAlpha(M.counters and 1 or 0.35); pl.loot:SetAlpha(M.counters and 1 or 0.35)
+    pl.starter:SetAlpha((M.show and M.show.starter) and 1 or 0.35)
+    SnapHair(pl)
+    return pl
+end
+
 ns.Plates = {
     SwingNow = function() return SwingNow() end,
     SwingColors = function() return (db and db.swingRed) or { 0.88, 0.15, 0.12 } end,
@@ -2100,8 +2091,6 @@ ns.Plates = {
     SwingState = function() return swingLog end,
     ReadoutSize = function(h, fs) return ReadoutSize(h, fs) end,
     LevelColor = function(lvl) if not db then return 1, 1, 1 end return LevelColor(lvl) end,
-    Gcd = function() return gcd end,
-    GcdOn = function() return GcdOn() end,
     -- how far left of the bar's left end the level box reaches: the combo points, crescent, totems
     -- and the left icons stand past it
     R30On = function() return R30On() end,
@@ -2112,10 +2101,6 @@ ns.Plates = {
     end,
     R30Spell = function() return R30Spell() end,
     LeftEdge = function() return ((db and db.levelGap) or 0) + ((db and db.levelWidth) or 34) end,
-    SetGcdOn = function(v)
-        if not db then return end
-        if ns.BerryMode() then db.gcdBerry = v and true or false else db.gcd = v and true or false end
-    end,
     Settings = function() return db end,
     Refresh = RefreshAll,
     Reset = function()
@@ -2137,6 +2122,8 @@ ns.Plates = {
     end,
     Kind = function(plate) local pl = plates[plate]; return pl and pl.kind end,
     Object = function(plate) return plates[plate] end,
+    Sample = function(parent) return Sample(parent) end,
+    PaintSample = function(pl, anchor, opt) if db then return PaintSample(pl, anchor, opt) end end,
     SetMarks = function(plate, r)
         local pl = plates[plate]
         if not pl then return end
@@ -2146,13 +2133,10 @@ ns.Plates = {
     Debug = function(print)
         print(("plates: enabled=%s, drawing %d plate(s)"):format(tostring(db and db.enabled),
             (function() local n = 0 for _ in pairs(active) do n = n + 1 end return n end)()))
-        print(("  swing timer: %s; swings heard %d, last from %s (%s, %.2fs); last PLAYER_SWING values: %s%s"):format(
-            db.swing == false and "off" or "on", swingLog.count, tostring(swingLog.src or "-"),
+        print(("  swing timer (resource bars' top line): %s; swings heard %d, last from %s (%s, %.2fs); last PLAYER_SWING values: %s%s"):format(
+            "timing", swingLog.count, tostring(swingLog.src or "-"),
             swingLog.kind == SWING_RANGED and "ranged" or swingLog.kind == SWING_MAIN and "main hand" or "-", swingLog.dur or 0,
             tostring(swingLog.raw or "none yet"), swingLog.miss and ("; " .. swingLog.miss) or ""))
-        print(("  GCD meter: %s, now %s, from %s; last miss: %s%s"):format((GcdOn() and "on" or "off") .. (ns.BerryMode() and " (Berry Mode)" or ""), tostring(gcd.how),
-            tostring(gcd.src or "-"), tostring(gcd.last or "-"),
-            (function() for _, p in pairs(active) do if p.isTarget then return ", drawn by " .. tostring(p.gcdPath) end end return "" end)()))
         print(("  picked up late: %d (last: %s); setup steps that failed: %d%s"):format(lateLog.late,
             tostring(lateLog.lastLate or "-"), lateLog.stepErrors,
             lateLog.lastError and (" (last: " .. lateLog.lastError .. ")") or ""))
@@ -2215,7 +2199,8 @@ ns.Plates = {
                     end
                     kids = #t .. "+ children: " .. table.concat(t, " | ")
                 end)
-                print("  debuff row: move " .. tostring(p1.dlMove) .. "; bar box resize " .. tostring(p1.boxFit))
+                print("  debuff row: move " .. tostring(p1.dlMove) .. "; bar box resize " .. tostring(p1.boxFit)
+                    .. ("; sized x%.2f (Blizzard's icons %.0f px)"):format(p1.dlScale or 1, blizzIconW))
                 print("  debuff row anchors: " .. pts(dl))
                 print("  AurasFrame anchors: " .. pts(af1))
                 print("  debuff row " .. kids)

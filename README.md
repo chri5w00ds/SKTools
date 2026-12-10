@@ -170,6 +170,29 @@ Data files live in `Modules/ProfessionDB/Data/` and call
 Because of the GPLv3 data, the combined addon is licensed GPLv3 (`LICENSE.txt`).
 
 ## Changes
+- 3.35.5: The level number moved back to 1 px right of the box's middle (3.35.4 put it too far right).
+- 3.35.4: The smoke behind the combo points is even along the row (it was strongest in the middle), and the Hunter range sections have it too ("Smoke behind" in their settings). The level number is centred in the level box as it looks (it sat a little left).
+- 3.35.3: A soft dark smoke behind the combo points on the bar, so the red pips stand out on a red bar when you have aggro ("Smoke behind" on the combo points' settings; 0 = off).
+- 3.35.2: The combo points now really sit on top of the health bar (their layers were still set from where the frame started, under the bar). The GCD meter is removed from the plates entirely (dial, settings and timing). The name and the elite dragon are back where they were (the dragon left of the name, which moves right for it). The 30-yard brackets in the level box are twice as thick.
+- 3.35.1: The combo points and the Hunter range sections now sit on top of the health bar (their layer follows the bar's own, not the nameplate's). More contrast: a solid black outline, a silver frame shaded light to dark, and the lit colour bright at the top and deep at the bottom.
+- 3.35.0: Nameplates rework. The swing timer strip is gone from the plates (its timing still drives the resource bars' top line). A class bar sits over the top edge of your target's health bar, centred and a little narrower than the bar: combo points as red pips in a silver frame (Rogue, Druid), or for a Hunter four range sections - Melee, Dead zone, Shoot, Far - that replace the crescent, the zone you are in lit and named. Your debuffs sit above it. The GCD sweep has moved off the level box to a round dial at the left end of the bar; the name is centred, with the elite dragon faded behind it. Removed files: the crescent textures in Media.
+
+
+3.34.3: /skt marks debug (with a mob targeted) now explains the quest-item icon: which quests its items start (listed, and learned from your own loot), each one's name, and why it still shows the icon or not.
+
+3.34.2: Nameplates: the quest markers (quest-item icon, kill count, loot count) are centred on the level box's middle line, so a longer count grows out both ways.
+
+3.34.1: Nameplates: the debuff Icon size slider now also sizes Blizzard's own debuff row, which shows in place of ours when the game hides your debuffs from addons (in a fight): its icons come out at the size set. /skt debug plates reports the sizing.
+
+3.34.0: Nameplates rearranged. Cast bar: the spell icon on the right, the colour receding towards it as the cast goes on. Blizzard's crowd-control icon: above the right end of the health bar. Quest markers: no boxes, a soft dark smoke behind each instead; the quest-item icon above the kill count; the three round the level box are one group, dragged on the designer's sample, with Marker size and Smoke darkness sliders (Quest marks). The designer's sample is now drawn by the nameplates' own code (it looks as they do in the game), its border half normal and half as on your target, with the range corners, markers and Blizzard's CC icon. While the Nameplates tab is open, your target's plate previews every part of the class set the designer shows. New file: Media/Smoke.
+
+3.33.3: Nameplates: the kill and loot markers separate their numbers with "/": one number per item still needed from that mob ("99" for one, "99/99" for two). The settings preview and the designer sample show "99/99".
+
+3.33.2: Nameplates: the settings preview shows the loot marker at its widest, "99-99", so you can see how the longest count sits on the plate.
+
+3.33.1: Nameplates: the kill and loot markers on the level box show their whole count (it was cut to dots): the icon sits at the box's left edge, the count straight after it a point smaller, running on past the box if it must.
+
+3.33.0: Cooldown panes: Rebirth's icon shows how many of its seed you carry, top left (the seed your highest learned rank uses: Maple, Stranglethorn, Ashwood, Hornbeam or Ironwood), red at 0. Its own tick on the Cooldowns tab; on to start, off in Berry Mode.
 
 3.32.0: The quest tracker is removed (with its settings, its saved settings, its /skt debug tracker, and its place in the bee's Unlock UI); the game's own tracker, or another addon's, is left as the game has it. The Quests tab keeps only the quest levels in NPC dialogs. Removed files: Modules/QuestTracker (NpcLevels moved to Modules/Quests), Media/QuestClock, Media/CircleGlow.
 

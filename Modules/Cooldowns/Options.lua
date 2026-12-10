@@ -86,10 +86,16 @@ local function BuildPanes(panel)
     end), L + 140, -110)
 
     local function Sized(...) return SizedSlider(panel, ...) end
-    W.Note(panel, "Sizes are in grid boxes (the pixels in brackets).", L, -146, CW)
-    PaneHeader(panel, "essential", "Essential cooldowns", L, -176, CW)
-    Sized("essential", "size", "Icon size", 2, 10, L, -200, 160)
-    Sized("essential", "cap", "Per row (at most)", 1, 12, L + 170, -200, 160)
+    local rg = panel:Add(W.Check(panel, "Reagent count on icons (Rebirth's seeds)",
+        function() return ns.Cooldowns and ns.Cooldowns.ReagentsOn() end,
+        function(v) if ns.Cooldowns then ns.Cooldowns.SetReagentsOn(v) end end, CW), L, -144)
+    rg.tooltip = "At the top left of the icon: how many of the spell's reagent you carry - for Rebirth, the seed "
+        .. "your highest rank uses (Maple, Stranglethorn, Ashwood, Hornbeam or Ironwood). Red at 0. "
+        .. "Berry Mode keeps its own on / off for this (off until you turn it on)."
+    W.Note(panel, "Sizes are in grid boxes (the pixels in brackets).", L, -174, CW)
+    PaneHeader(panel, "essential", "Essential cooldowns", L, -200, CW)
+    Sized("essential", "size", "Icon size", 2, 10, L, -224, 160)
+    Sized("essential", "cap", "Per row (at most)", 1, 12, L + 170, -224, 160)
 
     ------------------------------------------------------------------ the other panes: two sliders a row
     local function Pair(key, title, y, f1, l1, lo1, hi1, f2, l2, lo2, hi2)

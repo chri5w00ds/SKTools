@@ -156,7 +156,10 @@ local function SampleClass()
     return v
 end
 -- the set on the sample: the chosen subclass of the class, else this character's own set, else the first
-local function CurrentSet()
+local CurrentSet
+-- the class set the designer shows now (its sample and, while the tab is open, the preview on your target)
+function ns.ClassSets.Shown() return CurrentSet and CurrentSet() end
+function CurrentSet()
     local class = SampleClass()
     local own = ns.ClassSets.ForPlayer()
     local sets = ns.ClassSets.OfClass(class)
@@ -181,13 +184,14 @@ local PARTS = {
     debuffs  = { title = "Your debuffs",
                  resize = function(s, dx) P().auraSize = Clamp(Round(s.v + dx), 12, 40); PlatesChanged() end,
                  start = function() return { v = P().auraSize } end },
-    quest    = { title = "Quest marks" },
-    swing    = { title = "Swing timer" },
-    combo    = { title = "Combo points", set = true,
-                 get = function() return K().x or 0, K().y or 0 end,
-                 put = function(x, y) K().x = Clamp(x, -60, 60); K().y = Clamp(y, -40, 40); ns.Combo.Refresh() end,
-                 resize = function(s, dx) K().size = Clamp(Round(s.v - dx), 6, 20); ns.Combo.Refresh() end,
-                 start = function() return { v = K().size or 10 } end },
+    -- the quest markers round the level box: one group, dragged and sized as one
+    quest    = { title = "Quest marks",
+                 get = function() local m = ns.Marks.db; return m.groupX or 0, m.groupY or 0 end,
+                 put = function(x, y) local m = ns.Marks.db; m.groupX = Clamp(x, -60, 60); m.groupY = Clamp(y, -40, 40); PlatesChanged() end,
+                 resize = function(s, dx) ns.Marks.db.groupScale = Clamp(math.floor((s.v + dx / 40) * 20 + 0.5) / 20, 0.5, 2); PlatesChanged() end,
+                 start = function() return { v = ns.Marks.db.groupScale or 1 } end },
+    -- the class bar over the bar's top edge: placed by the bar (its sliders size it)
+    combo    = { title = "Combo points", set = true },
     feral    = { title = "Left icons", set = true, slots = { "l1", "l2", "l3" },
                  get = function() return F().x or 0, F().y or 0 end,
                  put = function(x, y) F().x = Clamp(x, -80, 80); F().y = Clamp(y, -60, 60); ns.Feral.Refresh() end,
@@ -214,11 +218,7 @@ local PARTS = {
                  resize = function(s, dx) local t = ns.Totems.Settings(); if not t then return end
                      t.size = Clamp(Round(s.v - dx), 10, 28); ns.Totems.Refresh() end,
                  start = function() return { v = (ns.Totems.Settings() or {}).size or 16 } end },
-    crescent = { title = "Range crescent", set = true,
-                 get = function() return Z().x or 0, Z().y or 0 end,
-                 put = function(x, y) Z().x = Clamp(x, -60, 60); Z().y = Clamp(y, -40, 40); ns.Crescent.Refresh() end,
-                 resize = function(s, dx) Z().size = Clamp(Round(s.v - dx), 20, 90); ns.Crescent.Refresh() end,
-                 start = function() return { v = Z().size or 46 } end },
+    crescent = { title = "Range sections", set = true },
 }
 ns.DesignerParts = PARTS
 local SlotAt
@@ -295,13 +295,6 @@ local function Build(panel)
     end
     PCheck(C1, "Use SKTools plates", "enabled", -8,
         "Enemy nameplates are drawn by SKTools. Friendly players and NPCs keep Blizzard's.", 130)
-    -- Berry Mode: the switch by the berry at the bottom of the settings window. Here instead: the GCD
-    -- meter, with its own on / off in Berry Mode
-    local gcdTop = panel:Add(W.Check(panel, "GCD meter", function() return ns.Plates.GcdOn() end,
-        function(v) ns.Plates.SetGcdOn(v); PlatesChanged() end, 100), 160, -8)
-    gcdTop.tooltip = "A dark sweep with a white edge runs round your target's level box while your global cooldown runs, and the box gets a white frame, as on "
-        .. "SKTools-ESO's skill bars. Berry Mode keeps its own on / off for this (off until you turn it on)."
-
     local options = { { value = "auto", text = "My class" } }
     for _, c in ipairs(ns.ClassSets.classes) do options[#options + 1] = c end
     local setDrop = panel:Add(W.Dropdown(panel, "Class:", options,
@@ -416,23 +409,6 @@ local function Build(panel)
     lv:SetFrameLevel(box:GetFrameLevel() + 1)
     lv.bg = Tex(lv, "BACKGROUND"); lv.bg:SetAllPoints(); Paint(lv.bg, { 0.25, 0.25, 0.25 })
     W.Border(lv, 0.75, 0.77, 0.80, 1, 1)
-    -- a still of the GCD meter: the sweep partway round (a very long cooldown, started long ago, so
-    -- it stands still at about 60% left)
-    do
-        local okS, sw = pcall(CreateFrame, "Cooldown", nil, lv, "CooldownFrameTemplate")
-        if okS and sw then
-            pcall(sw.SetDrawEdge, sw, true); pcall(sw.SetDrawBling, sw, false)
-            pcall(sw.SetHideCountdownNumbers, sw, true)
-            pcall(sw.SetSwipeTexture, sw, "Interface\\Buttons\\WHITE8X8")
-            pcall(sw.SetEdgeTexture, sw, "Interface\\Cooldown\\edge")
-            pcall(sw.SetEdgeColor, sw, 1, 1, 1, 1)
-            lv.sweep = sw
-        end
-        -- the white frame the box gets while the GCD runs
-        lv.ring = CreateFrame("Frame", nil, lv)
-        lv.ring:SetFrameLevel(lv:GetFrameLevel() + 1)
-        W.Border(lv.ring, 1, 1, 1, 1, 2)
-    end
     lv.top = CreateFrame("Frame", nil, lv); lv.top:SetAllPoints(); lv.top:SetFrameLevel(lv:GetFrameLevel() + 2)
     lv.text = Label(lv.top, 10, "CENTER"); lv.text:SetText("13")
     -- cast bar, with Blizzard's crowd-control icon on its right end
@@ -444,12 +420,6 @@ local function Build(panel)
     cast.name = Label(cast, 10); cast.name:SetText("Lightning Bolt")
     cast.cc = Tex(cast, "OVERLAY", "Interface\\Icons\\Spell_Nature_Polymorph")
     cast.cc:SetPoint("RIGHT", -2, 0); cast.cc:SetTexCoord(0.08, 0.92, 0.08, 0.92)
-    -- swing timer strip
-    local swing = Part("swing")
-    swing.bg = Tex(swing, "BACKGROUND"); swing.bg:SetAllPoints()
-    swing.red = Tex(swing, "BORDER"); swing.red:SetPoint("TOPLEFT"); swing.red:SetPoint("BOTTOMLEFT")
-    swing.edge = Tex(swing, "ARTWORK"); swing.edge:SetVertexColor(0, 0, 0, 1)
-    swing.pip = Tex(swing, "OVERLAY")
     -- debuffs
     local deb = Part("debuffs")
     deb.icons = {}
@@ -461,13 +431,12 @@ local function Build(panel)
     local quest = Part("quest")
     quest.starter = Tex(quest, "ARTWORK", MEDIA .. "Starter"); quest.starter:SetAllPoints()
     quest.kill = Label(quest, 10, "CENTER"); quest.kill:SetText("4")
-    quest.loot = Label(quest, 10, "CENTER"); quest.loot:SetText("3-2")
+    quest.loot = Label(quest, 10, "CENTER"); quest.loot:SetText("99/99")
     -- combo points
     local combo = Part("combo")
     combo.dots = {}
     for i = 1, 5 do
-        combo.dots[i] = { edge = Tex(combo, "BACKGROUND", MEDIA .. "ComboBG"), bg = Tex(combo, "BORDER", MEDIA .. "ComboBG"), fill = Tex(combo, "ARTWORK", MEDIA .. "ComboFill"),
-                          ring = Tex(combo, "OVERLAY", MEDIA .. "ComboRing") }
+        combo.dots[i] = { edge = Tex(combo, "BACKGROUND"), ring = Tex(combo, "BORDER"), bg = Tex(combo, "ARTWORK"), fill = Tex(combo, "OVERLAY") }
     end
     -- the skill icons: three stacked and a big one on each side. In the editor every slot is drawn,
     -- an empty one as a dark square with a "+", so it can be clicked; the big icons stand beside
@@ -510,17 +479,32 @@ local function Build(panel)
     -- the Lightning Shield segments: two charges left in the sample
     tot.segs = {}
     for i = 1, 3 do tot.segs[i] = Tex(tot, "ARTWORK", ns.MEDIA .. (i == 1 and "ShieldSegOff" or "ShieldSeg")) end
-    -- hunter range crescent
+    -- hunter range sections: Melee, Dead zone, Shoot (lit, as in the preview), Far
     local cres = Part("crescent")
-    cres.fill = Tex(cres, "ARTWORK", MEDIA .. "ArcCrescent"); cres.fill:SetAllPoints()
-    cres.rim = Tex(cres, "OVERLAY", MEDIA .. "ArcCrescentRim"); cres.rim:SetAllPoints()
+    cres.secs = {}
+    for i, label in ipairs({ "Melee", "Dead zone", "Shoot", "Far" }) do
+        local t = { edge = Tex(cres, "BACKGROUND"), frame = Tex(cres, "BORDER"), bg = Tex(cres, "ARTWORK"), text = Label(cres, 8, "CENTER") }
+        t.text:SetText(label)
+        cres.secs[i] = t
+    end
+
+    -- the sample plate itself: drawn by the plates' own code, so it looks as they do in the game.
+    -- The parts above stay as invisible click areas over it (the ones it draws: bar, level box,
+    -- cast bar, quest markers); Blizzard's crowd-control icon is drawn here.
+    local sample = ns.Plates.Sample(stage)
+    for _, b in ipairs({ bar, lv, cast, quest }) do b:SetAlpha(0) end
+    local ccIcon = CreateFrame("Frame", nil, stage)
+    ccIcon:SetFrameLevel(box:GetFrameLevel() + 30)
+    ccIcon.tex = Tex(ccIcon, "ARTWORK", "Interface\\Icons\\Spell_Nature_Polymorph"); ccIcon.tex:SetAllPoints()
+    ccIcon.tex:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+    panel.sample = sample
 
     -- selection: a white frame round the part, and a square handle on its corner when it can be resized
     local sel = CreateFrame("Frame", nil, stage)
-    sel:SetFrameLevel(box:GetFrameLevel() + 6)
+    sel:SetFrameLevel(box:GetFrameLevel() + 40)
     W.Border(sel, 1, 1, 1, 0.9, 1)
     local grip = CreateFrame("Button", nil, stage)
-    grip:SetFrameLevel(box:GetFrameLevel() + 7)
+    grip:SetFrameLevel(box:GetFrameLevel() + 41)
     grip:SetSize(8, 8)
     grip:EnableMouse(true)
     W.Fill(grip, 1, 1, 1, 1)
@@ -673,22 +657,6 @@ local function Build(panel)
         lv.text:ClearAllPoints(); lv.text:SetPoint("CENTER", lv, "LEFT", lw / 2, 0)
         -- the level in its difficulty colour (13 against your own level) and the meter, when they are on
         lv.text:SetTextColor(ns.Plates.LevelColor(13))
-        local on = ns.Plates.GcdOn()
-        if lv.ring then
-            lv.ring:SetShown(on)
-            lv.ring:ClearAllPoints(); lv.ring:SetPoint("TOPLEFT", lv, "TOPLEFT", 0, 0); lv.ring:SetSize(lw, h)
-        end
-        if lv.sweep then
-            lv.sweep:SetShown(on)
-            if on then
-                lv.sweep:ClearAllPoints()
-                lv.sweep:SetPoint("TOPLEFT", lv, "TOPLEFT", 1, -1); lv.sweep:SetSize(lw - 2, h - 2)
-                pcall(lv.sweep.SetSwipeColor, lv.sweep, 0, 0, 0, (p.gcdDark or 85) / 100)
-                local long = 1000000
-                pcall(lv.sweep.SetCooldown, lv.sweep, GetTime() - long * 0.4, long)
-            end
-        end
-
         local ch = p.castHeight or 18
         cast:SetShown(p.cast ~= false)
         cast:ClearAllPoints(); cast:SetPoint("TOPLEFT", bar, "BOTTOMLEFT", 0, -(p.castGap or 2)); cast:SetSize(w, ch)
@@ -700,29 +668,31 @@ local function Build(panel)
 
         local as, ag = p.auraSize or 20, p.auraGap or 2
         deb:SetShown(p.auras ~= false)
-        -- swing strip: ranged look (right to left, red at the left end) for a set with a ranged part
-        local sh, on = p.swingHeight or 4, p.swing ~= false
+        -- the class bar over the bar's top edge (the shown set's): the debuffs sit above it
         local setNow = CurrentSet()
         local ranged = setNow and setNow.key == "hunter"
-        swing:SetShown(on)
-        swing:ClearAllPoints(); swing:SetPoint("BOTTOMLEFT", bar, "TOPLEFT", 0, 3); swing:SetSize(w, sh)
-        local sc, sr = p.swingColor or { 0.78, 0.80, 0.83 }, p.swingRed or { 0.88, 0.15, 0.12 }
-        swing.bg:SetVertexColor(sc[1], sc[2], sc[3], p.swingAlpha or 0.35)
-        swing.red:SetVertexColor(sr[1], sr[2], sr[3], 0.85); swing.red:SetWidth(w * (p.swingWindow or 0.5) / 2.8); swing.red:SetShown(ranged and true or false)
-        local at = ranged and 0.4 or 0.6
-        swing.pip:ClearAllPoints(); swing.pip:SetSize(3, sh + 4); swing.pip:SetPoint("CENTER", swing, "LEFT", w * at, 0)
-        swing.edge:ClearAllPoints(); swing.edge:SetSize(5, sh + 6); swing.edge:SetPoint("CENTER", swing, "LEFT", w * at, 0)
-        deb:ClearAllPoints(); deb:SetPoint("BOTTOMLEFT", bar, "TOPLEFT", 0, on and (sh + 5) or 2); deb:SetSize(3 * as + 2 * ag, as)
+        local classUp = 0
+        if setNow then
+            for _, key in ipairs(setNow.parts) do
+                if key == "combo" and k.enabled ~= false then local _, _, ph = ns.Combo.Row(k.size); classUp = ph / 2 + 2 end
+                if key == "crescent" and z.enabled ~= false then classUp = (z.height or 11) / 2 + 2 end
+            end
+        end
+        local up = classUp > 0 and (classUp + 3) or 2
+        deb:ClearAllPoints(); deb:SetPoint("BOTTOMLEFT", bar, "TOPLEFT", 0, up); deb:SetSize(3 * as + 2 * ag, as)
         for i, t in ipairs(deb.icons) do
             t:ClearAllPoints(); t:SetSize(as, as); t:SetPoint("LEFT", deb, "LEFT", (i - 1) * (as + ag), 0)
         end
 
-        quest:ClearAllPoints(); quest:SetPoint("BOTTOMRIGHT", bar, "TOPRIGHT", 0, on and (sh + 5) or 2); quest:SetSize(18, 18)
-        local m = mdb() or {}
-        quest.starter:SetAlpha((m.show and m.show.starter) and 1 or 0.25)
-        quest.kill:ClearAllPoints(); quest.kill:SetPoint("BOTTOM", lv, "TOPLEFT", lw / 2, 3)
-        quest.loot:ClearAllPoints(); quest.loot:SetPoint("TOP", lv, "BOTTOMLEFT", lw / 2, -3)
-        quest.kill:SetAlpha(m.counters and 1 or 0.25); quest.loot:SetAlpha(m.counters and 1 or 0.25)
+        -- the real sample under the click areas; the quest markers' area is the group it draws
+        ns.Plates.PaintSample(sample, bar, { ranged = ranged })
+        quest:ClearAllPoints()
+        quest:SetPoint("TOPLEFT", sample.starter, "TOPLEFT", -2, 2)
+        quest:SetPoint("BOTTOMRIGHT", sample.loot.text, "BOTTOMRIGHT", 2, -2)
+        -- Blizzard's crowd-control icon: above the bar's right end, level with the bottom of the debuffs
+        local cs = math.floor(as * 1.1 + 0.5)
+        ccIcon:ClearAllPoints(); ccIcon:SetSize(cs, cs)
+        ccIcon:SetPoint("BOTTOMRIGHT", bar, "TOPRIGHT", 0, up)
 
         -- the class set
         local set, has = CurrentSet(), {}
@@ -731,28 +701,47 @@ local function Build(panel)
             if part.set then el[key]:SetShown(has[key] and true or false) end
         end
         local reach = (ns.Combo.LeftReach and ns.Combo.LeftReach()) or 18
+        -- the class bar: a row over the bar's top edge, centred, a little narrower than the bar
+        local function Row(part, n, ph)
+            local share, gap = ns.Combo.Row(k.size)
+            local total = w * share
+            local pw = (total - (n - 1) * gap) / n
+            part:ClearAllPoints(); part:SetSize(total + 4, ph + 4); part:SetPoint("CENTER", bar, "TOP", 0, 0)
+            return function(i) return -total / 2 + pw / 2 + (i - 1) * (pw + gap), pw end
+        end
         if has.combo then
-            local s = k.size or 10
-            local R = ns.Combo.OwnCurve or 58
-            local step = 2 * math.asin(math.min((s + 2) / (2 * R), 1))
-            combo:ClearAllPoints(); combo:SetSize(reach, 4 * (s + 2) + s)
-            combo:SetPoint("RIGHT", bar, "LEFT", (ns.Combo.OwnX and ns.Combo.OwnX(k.x, k.y) or (k.x or 0)) - LE, k.y or 0)
+            local _, _, ph = ns.Combo.Row(k.size)
+            local At = Row(combo, 5, ph)
             local c = k.color or { 1, 0.16, 0.13 }
             for i, d in ipairs(combo.dots) do
-                local phi = (i - 3) * step
-                local x = -(2 + s / 2 + R * (math.cos(phi) - math.cos(2 * step)))
-                local y = R * math.sin(phi)
-                for name, t in pairs(d) do
-                    t:ClearAllPoints(); t:SetSize(s, s); t:SetPoint("CENTER", combo, "RIGHT", x, y)
-                    if name == "fill" then t:SetVertexColor(c[1], c[2], c[3], 1); t:SetShown(i <= 3) end
-                    if name == "edge" then t:SetSize(s + 4, s + 4); t:SetVertexColor(0, 0, 0, k.edge or 0.9); t:SetShown((k.edge or 0) > 0) end
-                    if name == "bg" then t:SetVertexColor(0, 0, 0, k.bgAlpha or 0.75) end
-                end
+                local x, pw = At(i)
+                local function Put(t, ww, hh) t:ClearAllPoints(); t:SetSize(ww, hh); t:SetPoint("CENTER", combo, "CENTER", x, 0) end
+                Put(d.edge, pw + 4, ph + 4); Put(d.ring, pw + 2, ph + 2); Put(d.bg, pw, ph); Put(d.fill, pw, ph)
+                d.edge:SetVertexColor(0, 0, 0, k.edge or 0.9); d.edge:SetShown((k.edge or 0) > 0)
+                d.ring:SetVertexColor(0.82, 0.84, 0.89, 1)
+                d.bg:SetVertexColor(0, 0, 0, 0.9)
+                d.fill:SetVertexColor(c[1], c[2], c[3], 1); d.fill:SetShown(i <= 3)
+            end
+        end
+        if has.crescent then
+            local sh = z.height or 11
+            local At = Row(cres, 4, sh)
+            for i, t in ipairs(cres.secs) do
+                local x, sw = At(i)
+                local function Put(r, ww, hh) r:ClearAllPoints(); r:SetSize(ww, hh); r:SetPoint("CENTER", cres, "CENTER", x, 0) end
+                Put(t.edge, sw + 4, sh + 4); Put(t.frame, sw + 2, sh + 2); Put(t.bg, sw, sh)
+                t.edge:SetVertexColor(0, 0, 0, z.edge or 1); t.edge:SetShown((z.edge or 0) > 0)
+                t.frame:SetVertexColor(0.82, 0.84, 0.89, 1); t.frame:SetShown(z.border ~= false)
+                local lit = i == 3
+                local c = lit and ((z.colors and z.colors.shoot) or { 0.2, 0.85, 0.3 }) or { 0.05, 0.05, 0.06 }
+                t.bg:SetVertexColor(c[1], c[2], c[3], lit and 1 or 0.92)
+                t.text:ClearAllPoints(); t.text:SetPoint("CENTER", cres, "CENTER", x, 0)
+                t.text:SetFont(FONT, math.max(7, math.floor(sh * 0.72 + 0.5)), "OUTLINE")
+                t.text:SetTextColor(lit and 1 or 0.55, lit and 1 or 0.55, lit and 1 or 0.55)
             end
         end
         local fs = f.size or 26
         local bite = math.floor((2 * fs + 2) * 0.7 + 0.5)
-        if setNow and setNow.key == "hunter" then reach = 32 * ((z.size or 46) / 46) + 2 end
         if has.totems and ns.Totems then reach = ns.Totems.LeftReach() + 2 end
         local fx = -(reach + 4 + bite / 2) - LE
         local beside = fs / 2 + 6 + bite / 2          -- the big icons stand this far out from their stacks
@@ -833,14 +822,6 @@ local function Build(panel)
                 seg:SetShown(on)
             end
         end
-        if has.crescent then
-            local kk = (z.size or 46) / 46
-            cres:ClearAllPoints(); cres:SetSize(32 * kk, 64 * kk)
-            cres:SetPoint("RIGHT", bar, "LEFT", (z.x or 0) - LE, z.y or 0)
-            local c = z.colors and z.colors.shoot or { 0.2, 0.85, 0.3 }
-            cres.fill:SetVertexColor(c[1], c[2], c[3], 1)
-        end
-
         -- selection frame and grip follow the selected part
         local s = el[selected]
         if not s or not s:IsShown() then sel:Hide(); grip:Hide(); return end
@@ -936,25 +917,18 @@ local function Build(panel)
     Check(s, "Colour the level by difficulty", "levelColors", -164,
         "Red: 5 or more levels above you (and ??). Orange: 3-4 above. Yellow: within 2. Green: lower, still "
         .. "gives experience. White: gives no experience.")
-    do -- the same switch as at the top (Berry Mode keeps its own)
-        local c = s:Add(W.Check(s, "GCD meter on your target", function() return ns.Plates.GcdOn() end,
-            function(v) ns.Plates.SetGcdOn(v); PlatesChanged() end, CW), C3, -188)
-        c.tooltip = "A dark sweep with a white edge runs round your target's level box while your global cooldown runs, and the box gets a white frame, as on "
-            .. "SKTools-ESO's skill bars. Hidden between GCDs. Berry Mode keeps its own on / off for this."
-    end
-    PSlider(s, C3, "GCD sweep darkness", "gcdDark", 20, 100, 5, W.percentInt, -236)
-    Check(s, "Elite dragon by the name", "eliteIcon", -212,
+    Check(s, "Elite dragon by the name", "eliteIcon", -188,
         "The game's elite dragon left of the mob's name, which moves right to make room: gold for elites "
         .. "and bosses, silver for rares and rare elites.")
     do -- the 30-yard brackets (Berry Mode keeps its own)
         local c = s:Add(W.Check(s, "30-yard brackets", function() return ns.Plates.R30On() end,
-            function(v) ns.Plates.SetR30On(v); PlatesChanged() end, CW), C3, -282)
+            function(v) ns.Plates.SetR30On(v); PlatesChanged() end, CW), C3, -212)
         c.tooltip = "Small brackets inside the four corners of an enemy's level box while it is within reach of your "
             .. "30-yard spells (Wrath, Frostbolt, Smite, Shadow Bolt, Lightning Bolt...), on every enemy plate. "
             .. "Hunters have no 30-yard spell (their shots reach 35), so they get none. "
             .. "Berry Mode keeps its own on / off for this (off until you turn it on)."
     end
-    ColorKey(s, "Bracket colour", "range30Color", -306)
+    ColorKey(s, "Bracket colour", "range30Color", -236)
 
     s = Sub("cast")
     Check(s, "Show cast bars", "cast", -38)
@@ -975,17 +949,6 @@ local function Build(panel)
     PSlider(s, C3, "Blizzard's row, left/right", "debuffX", -150, 150, 1, W.signed, -254)
     W.Note(s, "While the game keeps debuffs secret from addons (in combat), Blizzard's own debuff row "
         .. "stands in at the same place. Size, count and blinking only apply when SKTools can draw them.", C3, -302, CW)
-
-    s = Sub("swing")
-    Check(s, "Show on your target", "swing", -38,
-        "A pip travels along the strip with each swing. Melee runs left to right; ranged runs right to left.")
-    PSlider(s, C3, "Thickness", "swingHeight", 2, 10, 1, W.px, -66)
-    ColorKey(s, "Strip colour", "swingColor", -114)
-    PSlider(s, C3, "Strip opacity", "swingAlpha", 0.1, 1, 0.05, W.percent, -142)
-    ColorKey(s, "Ranged: stand-still zone", "swingRed", -190)
-    PSlider(s, C3, "Stand-still time", "swingWindow", 0.2, 1, 0.05, function(v) return ("%.2f s"):format(v) end, -218)
-    W.Note(s, "Shown while you fight your target. A Hunter's strip switches between bow and main hand "
-        .. "as the target moves between shooting range and melee range. Off-hand swings are not shown.", C3, -266, CW)
 
     -- the right-hand icons: position, and resetting the icon choices
     local function FSlider(sub, label, key, lo, hi, y)
@@ -1078,22 +1041,33 @@ local function Build(panel)
         function() return mdb().glow end, function(v) mdb().glow = v end), C3, -112)
     s:Add(MC(s, "Pulse",
         function() return mdb().glowPulse end, function(v) mdb().glowPulse = v end), C3 + 14, -136)
-    W.Header(s, "On Blizzard's plates (friendly NPCs)", C3, -168, CW)
+    -- the marker group round the level box: dragged on the sample; its size and the smoke behind it here
+    local half = math.floor((CW - 10) / 2)
+    s:Add(W.Slider(s, "Marker size", 0.5, 2, 0.05,
+        function() return mdb().groupScale or 1 end,
+        function(v) mdb().groupScale = v; PlatesChanged(); M.RefreshAll() end, W.percent, half), C3, -166).tooltip =
+        "The quest-item icon, kill count and loot count round the level box, sized together. Drag them on the sample to move them."
+    s:Add(W.Slider(s, "Smoke darkness", 0, 1, 0.05,
+        function() return mdb().smoke or 0.6 end,
+        function(v) mdb().smoke = v; PlatesChanged(); M.RefreshAll() end, W.percent, half), C3 + half + 10, -166).tooltip =
+        "The soft dark patch behind each marker, so it reads on any background. 0% leaves none."
+    W.Header(s, "On Blizzard's plates (friendly NPCs)", C3, -214, CW)
     s:Add(MS(s, "Quest icon size",
-        function() return mdb().iconSize end, function(v) mdb().iconSize = v end, 10, 48, 1, W.px), C3, -194)
+        function() return mdb().iconSize end, function(v) mdb().iconSize = v end, 10, 48, 1, W.px), C3, -240)
     s:Add(MS(s, "Quest icon, left/right",
-        function() return mdb().iconX end, function(v) mdb().iconX = v end, -150, 150, 1, W.signed), C3, -238)
+        function() return mdb().iconX end, function(v) mdb().iconX = v end, -150, 150, 1, W.signed), C3, -284)
     s:Add(MS(s, "Quest icon, up/down",
-        function() return mdb().iconY end, function(v) mdb().iconY = v end, -60, 60, 1, W.signed), C3, -282)
+        function() return mdb().iconY end, function(v) mdb().iconY = v end, -60, 60, 1, W.signed), C3, -328)
     local test = s:Add(W.Check(s, "Test mode: mark every nameplate",
         function() return M.manualTest end,
-        function(v) M.manualTest = v and true or false; M.RefreshAll() end, CW), C3, -330)
+        function(v) M.manualTest = v and true or false; M.RefreshAll() end, CW), C3, -376)
     test.tooltip = "Shows every icon, the counters and the glow on all nameplates until you turn it off."
     s:Add(W.Button(s, "Reset quest marks", 140, function()
         M.ResetSettings()
         panel.subs.quest:SyncAll()
         M.RefreshAll()
-    end), C3, -358)
+        PlatesChanged()
+    end), C3, -404)
 
     function Select(key)
         if not PARTS[key] or not panel.subs[key] then return end

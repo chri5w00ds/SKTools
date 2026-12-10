@@ -1,9 +1,11 @@
 --[[-------------------------------------------------------------------------
   SKTools - combo points on the target's nameplate
 
-  Five dots in an arc on the right of the level badge, filling clockwise
-  from 12 o'clock. Nothing shows until you have a point; then all five
-  frames appear, filled ones red with a soft glow. Rogues and Druids only.
+  On SKTools' own plates: five pips in a row over the top edge of your
+  target's health bar, centred, together a little narrower than the bar;
+  red with a silver frame and a soft glow when filled. (On Blizzard's plates:
+  five dots in an arc beside the level badge, filling clockwise.) They show
+  in combat; Rogues and Druids only.
 
   Forever can hide numbers like your combo points from addons. Every layer
   of every dot is therefore a tiny status bar: the game is handed the raw
@@ -27,7 +29,8 @@ ns.COMBO_DEFAULTS = {
     combatOnly = true,   -- the dots appear when combat starts, and go when it ends
     growlColor  = { 1.0, 1.0, 1.0 },     -- Bear Form: the small dots that count Growl's last three seconds
     bgAlpha = 0.65,      -- dark background inside each frame
-    edge    = 0.9,       -- dark outline round each dot, so it stands out on bright ground; 0 = off
+    smoke   = 0.75,      -- on our plates: a soft dark smoke behind the row, so red pips read on a red bar; 0 = off
+    edge    = 1.0,       -- dark outline round each dot, so it stands out on bright ground; 0 = off
     color   = { 1.0, 0.16, 0.13 },       -- bright red
 }
 -- the red before 1.6.2: settings still holding it are moved to the brighter one
@@ -42,9 +45,53 @@ local TIGHT_CURVE, TIGHT_GAP = 48, 2
 local boxW, boxH = 26, 16            -- the level box the dots sit beside (measured on the plate)
 local LEFT_GAP = 2                   -- on our own plates: dots this far off the level box's left edge
 local OWN_CURVE = 58                 -- on our own plates the curve is a little flatter (wider radius)
-local COUNTER_H, COUNTER_GAP = 14, 2 -- the kill / loot boxes above and below the level box (Plates.lua)
 local side = "right"                 -- "left" while the plate is ours
 local GLOW_SCALE = 2.6
+-- the row on our plates: this much of the bar's width, pips this far apart, this tall for each
+-- pixel of "Dot size" (10 -> 7 px)
+local ROW_SHARE, ROW_GAP, ROW_K = 0.86, 3, 0.7
+local SOLID = "Interface\\Buttons\\WHITE8X8"
+local SILVER = { 0.82, 0.84, 0.89 }
+-- top to bottom: a light top and a dark bottom on a texture (flat where the client has no gradients)
+local function Grad(tex, c, top, bot, a)
+    if not tex then return end
+    a = a or 1
+    if tex.SetGradient and _G.CreateColor and pcall(tex.SetGradient, tex, "VERTICAL",
+        CreateColor(math.min(1, c[1] * bot), math.min(1, c[2] * bot), math.min(1, c[3] * bot), a),
+        CreateColor(math.min(1, c[1] * top), math.min(1, c[2] * top), math.min(1, c[3] * top), a)) then
+        return
+    end
+    tex:SetVertexColor(c[1], c[2], c[3], a)
+end
+-- a smoke as wide as you like and even along its length: the soft round smoke cut in three, its left
+-- and right halves as the ends and its middle column stretched between them (one stretched picture is
+-- strongest in the middle and fades along its length)
+local function NewSmoke(owner, layer)
+    local sm = { owner = owner }
+    for i, k in ipairs({ "l", "m", "r" }) do
+        local t = owner:CreateTexture(nil, layer or "BACKGROUND")
+        t:SetTexture(ns.MEDIA .. "Smoke")
+        t:SetVertexColor(0, 0, 0, 1)
+        t:SetTexCoord(({ 0, 0.49, 0.5 })[i], ({ 0.5, 0.51, 1 })[i], 0, 1)
+        t:Hide()
+        sm[k] = t
+    end
+    function sm:Place(w, h, alpha)
+        local cap = math.min(h * 0.8, w / 2)
+        local mid = math.max(0, w - 2 * cap)
+        local L, M, R = self.l, self.m, self.r
+        for _, t in ipairs({ L, M, R }) do t:ClearAllPoints(); t:SetAlpha(alpha); t:SetShown(alpha > 0) end
+        M:SetSize(math.max(0.01, mid), h); M:SetPoint("CENTER", self.owner, "CENTER", 0, 0)
+        L:SetSize(cap, h); L:SetPoint("RIGHT", M, "LEFT", 0, 0)
+        R:SetSize(cap, h); R:SetPoint("LEFT", M, "RIGHT", 0, 0)
+        if mid <= 0 then M:Hide() end
+    end
+    function sm:Hide() self.l:Hide(); self.m:Hide(); self.r:Hide() end
+    function sm:IsShown() return self.m:IsShown() or self.l:IsShown() end
+    return sm
+end
+local rowMode = false                -- the pips are a row on our plate (else the arc)
+local rowWidth = 200                 -- the bar's width the row is laid along
 
 ----------------------------------------------------------------------
 -- Helpers
@@ -254,6 +301,9 @@ local function Build()
     holder:SetFrameStrata("MEDIUM")
     holder:Hide()
     local base = holder:GetFrameLevel()
+    holder.base = base
+    -- the smoke behind the row (on our plates), under the pips
+    holder.smoke = NewSmoke(holder)
     dotHost = CreateFrame("Frame", nil, holder)
     dotHost:SetAllPoints(holder)
     dotHost:SetFrameLevel(base + 1)
@@ -337,31 +387,62 @@ local function ClusterPositions(s, left)
     return px, py, left and -cx or cx
 end
 
--- on our plates: the cluster's x (from the level box's left edge) with your nudge, moved left as far
--- as needed so no dot level with the kill / loot boxes reaches over them (1 px clear, dark edge
--- included). Dots level with the level box itself may still sit over it.
-local function OwnX(x, y)
-    x, y = x or 0, y or 0
-    local px, py = ClusterPositions(db.size, true)
-    local p = ns.Plates and ns.Plates.Settings and ns.Plates.Settings() or {}
-    local h = p.height or 20
-    local lo, hi = h / 2 + COUNTER_GAP, h / 2 + COUNTER_GAP + COUNTER_H
-    local half = (db.size + 4) / 2
-    local worst
+-- the row: textures, layers and places for the pips over the bar's top edge
+local ARC_TEX = { edge = "ComboBG", glow = "ComboGlow", bg = "ComboBG", fill = "ComboFill", ring = "ComboRing", white = "ComboFill" }
+local function Textures(row)
+    -- from the holder's level as it is now (it is moved above the bar after it was built: layers set
+    -- from its first level stayed under the bar)
+    local b = holder:GetFrameLevel()
+    dotHost:SetFrameLevel(b + 1)
+    local lv = row and { glow = 1, edge = 2, ring = 3, bg = 4, fill = 5, white = 6 }
+        or { glow = 1, edge = 2, bg = 2, fill = 3, ring = 4, white = 5 }
     for i = 1, MAX do
-        local top, bot = py[i] + y + half, py[i] + y - half
-        local level = (top > lo and bot < hi) or (top > -hi and bot < -lo)
-        if level then
-            local right = x + px[i] + half
-            if not worst or right > worst then worst = right end
+        for name, layer in pairs(dots[i]) do
+            if name ~= "glow" then layer:SetStatusBarTexture(row and SOLID or (MEDIA .. ARC_TEX[name])) end
+            layer:SetFrameLevel(b + lv[name])
         end
     end
-    if worst and worst > -1 then x = x - (worst + 1) end
-    return x
+end
+local function RowStyle()
+    local c = db.color
+    local wc = db.growlColor or { 1, 1, 1 }
+    local total = math.max(60, rowWidth * ROW_SHARE)
+    local pw = (total - (MAX - 1) * ROW_GAP) / MAX
+    local ph = math.max(4, math.floor((db.size or 10) * ROW_K + 0.5))
+    -- a soft dark smoke behind the whole row, reaching a little past it on every side
+    holder.smoke:Place(total + ph * 4, ph * 4.5, db.smoke or 0.75)
+    for i = 1, MAX do
+        local d = dots[i]
+        local x = -total / 2 + pw / 2 + (i - 1) * (pw + ROW_GAP)
+        local function Put(layer, w, h)
+            layer:ClearAllPoints(); layer:SetSize(w, h); layer:SetPoint("CENTER", holder, "CENTER", x, 0)
+        end
+        Put(d.edge, pw + 4, ph + 4); Put(d.ring, pw + 2, ph + 2); Put(d.bg, pw, ph); Put(d.fill, pw, ph)
+        Put(d.glow, pw + ph * 1.6, ph * GLOW_SCALE)
+        -- more contrast: a solid black outline, a bright silver frame shaded light at the top and darker
+        -- at the bottom, and the red lit at the top and deep at the bottom (a little rounded look)
+        d.edge:SetStatusBarColor(0, 0, 0, db.edge or 1)
+        d.edge:SetShown((db.edge or 0) > 0)
+        d.ring:SetStatusBarColor(1, 1, 1, 1)
+        Grad(d.ring:GetStatusBarTexture(), { 0.95, 0.96, 1 }, 1.05, 0.55)
+        d.bg:SetStatusBarColor(0, 0, 0, 1)
+        Grad(d.bg:GetStatusBarTexture(), { 0.16, 0.16, 0.18 }, 1, 0.3)
+        d.fill:SetStatusBarColor(1, 1, 1, 1)
+        Grad(d.fill:GetStatusBarTexture(), c, 1.25, 0.55)
+        d.glow:SetStatusBarColor(c[1], c[2], c[3], db.glow)
+        d.glow:SetShown(db.glow > 0)
+        if d.white then
+            Put(d.white, math.max(3, pw * 0.4), math.max(2, ph - 3))
+            d.white:SetStatusBarColor(wc[1], wc[2], wc[3], 1)
+        end
+    end
 end
 
 local function Style()
     if not holder then return end
+    Textures(rowMode)
+    if not rowMode then holder.smoke:Hide() end
+    if rowMode then return RowStyle() end
     local s, c = db.size, db.color
     local wc = db.growlColor or { 1, 1, 1 }
     local rx, ry = BASE_RX + db.radius, BASE_RY + db.radius
@@ -455,23 +536,27 @@ local function Update()
     local anchor, how = cacheAnchor, cacheHow
     anchorInfo = how
     side = (how == "sktools") and "left" or "right"
+    rowMode = how == "sktools"
+    if rowMode then rowWidth = (anchor.GetWidth and anchor:GetWidth()) or rowWidth end
     if how ~= "sktools" then boxW, boxH = BoxSize(anchor, how) end
     -- placed and styled again only when something about it changed (not ten times a second)
     local LE = (ns.Plates and ns.Plates.LeftEdge and ns.Plates.LeftEdge()) or 0
-    local level = (plate:GetFrameLevel() or 1) + 20
-    local key = table.concat({ tostring(anchor), how, tostring(plate), plate:GetFrameStrata() or "MEDIUM", level,
-        db.x, db.y, LE, db.size, db.radius, boxW, boxH, styleGen, tostring(mode), tostring(previewing),
+    -- above everything on the bar: on our plate, from the bar frame's own level (the plate's level
+    -- moves about, and the bar's frames do not follow it), in the bar's own strata
+    local level = (how == "sktools" and anchor.GetFrameLevel and anchor:GetFrameLevel() or plate:GetFrameLevel() or 1) + 30
+    local strata = (how == "sktools" and anchor.GetFrameStrata and anchor:GetFrameStrata()) or plate:GetFrameStrata() or "MEDIUM"
+    local key = table.concat({ tostring(anchor), how, tostring(plate), strata, level,
+        db.x, db.y, LE, db.size, db.radius, boxW, boxH, styleGen, tostring(rowMode), rowWidth, tostring(mode), tostring(previewing),
         tostring(db.tight), tostring(db.bgAlpha), tostring(db.edge), tostring(db.glow), Rgb(db.color), Rgb(db.growlColor) }, "|")
     if key ~= placedKey then
         placedKey = key
         holder:SetParent(how == "sktools" and anchor or plate)
-        holder:SetFrameStrata(plate:GetFrameStrata() or "MEDIUM")
+        holder:SetFrameStrata(strata)
         holder:SetFrameLevel(level)
         holder:ClearAllPoints()
         if how == "sktools" then
-            -- our plate: hugging the left end of the bar, scaled with it
-            -- (past the level box, which stands left of the bar)
-            holder:SetPoint("CENTER", anchor, "LEFT", OwnX(db.x, db.y) - LE, db.y)
+            -- our plate: a row over the bar's top edge, centred (scaled with the bar)
+            holder:SetPoint("CENTER", anchor, "TOP", 0, 0)
         elseif how == "health bar" then
             -- no level found: sit just past the bar's right end
             holder:SetPoint("CENTER", anchor, "RIGHT", 16 + db.x, db.y)
@@ -574,18 +659,12 @@ ns.Combo = {
         return py[1] + db.size / 2, cx
     end,
     -- how far left of the bar's left end the cluster reaches (middle dot's outer edge)
-    LeftReach = function()
-        local s = db and db.size or 10
-        local step = 2 * math.asin(math.min((s + TIGHT_GAP) / (2 * OWN_CURVE), 1))
-        local bend = OWN_CURVE * (1 - math.cos(2 * step))
-        -- and however far the cluster was moved left to clear the kill / loot boxes
-        local pushed = db and (db.x or 0) - OwnX(db.x, db.y) or 0
-        return LEFT_GAP + s / 2 + bend + s / 2 + pushed
-    end,
-    -- for the settings sample: the curve on our plates, and the cluster's x once clear of the boxes
-    OwnCurve = OWN_CURVE,
-    OwnX = function(x, y) return OwnX(x, y) end,
+    -- how far left of the bar's left end the combo points reach on our plates: nothing now, the
+    -- row is over the bar's top edge
+    LeftReach = function() return 0 end,
     Dots = function() return dots end,
+    -- the row on our plates: its width share, gap, and a pip's height for a "Dot size"
+    Row = function(size) return ROW_SHARE, ROW_GAP, math.max(4, math.floor((size or (db and db.size) or 10) * ROW_K + 0.5)) end,
     ResetCurves = function() litCurve, whiteCurve = nil, nil end,
     Mode = Mode,
     Debug = function(print)

@@ -1,6 +1,6 @@
 -- SKTools settings tab: Nameplate.
 -- Quest marks (counters, quest-starter icon, rare glow), and what sits by the
--- level badge: combo points (Rogue, Druid) or the range crescent (Hunter).
+-- class bar over the health bar: combo points (Rogue, Druid) or the range sections (Hunter).
 -- While the tab is open your target previews the marks and the one being adjusted.
 
 local ADDON, ns = ...
@@ -21,13 +21,13 @@ local function MarkCheck(panel, label, get, set)
     return W.Check(panel, label, get, function(v) set(v); M.RefreshAll() end, 220)
 end
 
--- The class-specific parts (combo points, range crescent, Claw/Shred icons, Bite icon): one
+-- The class-specific parts (combo points, range sections, Claw/Shred icons, Bite icon): one
 -- sub-panel each, in the column at x = C3. The designer tab (Designer.lua) hosts them and
 -- shows the one whose part is selected on the sample plate.
 local function BuildSubs(panel, C3, CW)
     ------------------------------------------------------------------
-    -- Column 3: what sits by the level badge. Combo points (Rogue, Druid)
-    -- and the range crescent (Hunter) share the spot and never show on the
+    -- Column 3: the class bar over the top of the health bar. Combo points (Rogue, Druid)
+    -- and the range sections (Hunter) share the spot and never show on the
     -- same character, so they share this column: the two buttons switch it.
     local function Sub()
         local f = CreateFrame("Frame", nil, panel)
@@ -42,12 +42,17 @@ local function BuildSubs(panel, C3, CW)
         for k, f in pairs(panel.subs) do f:SetShown(k == key) end
         if panel.OnSubShown then panel:OnSubShown(key) end
         panel.subs[key]:SyncAll()
-        -- preview whichever one is being adjusted
+        -- preview on your target: every part of the class set the designer shows (and whichever one
+        -- is being adjusted), as samples, in or out of a fight
         if panel:IsVisible() then
-            ns.Combo.Preview(key == "combo")
-            ns.Crescent.Preview(key == "crescent")
-            if ns.Totems then ns.Totems.Preview(key == "totems") end
-            ns.Feral.Preview(key == "feral" or key == "finisher" or key == "feralR" or key == "finisherR")
+            local set = ns.ClassSets and ns.ClassSets.Shown and ns.ClassSets.Shown()
+            local has = {}
+            if set then for _, k in ipairs(set.parts) do has[k] = true end end
+            has[key] = true
+            ns.Combo.Preview(has.combo == true)
+            ns.Crescent.Preview(has.crescent == true)
+            if ns.Totems then ns.Totems.Preview(has.totems == true) end
+            ns.Feral.Preview(has.feral or has.finisher or has.feralR or has.finisherR or has.finisherC or false)
         end
     end
     panel.ShowSub = ShowSub
@@ -57,52 +62,46 @@ local function BuildSubs(panel, C3, CW)
         function(v) K().enabled = v; ComboChanged() end, CW), C3, -38)
 
     local function ComboSlider(label, key, default, lo, hi, step, fmt, y)
-        combo:Add(W.Slider(combo, label, lo, hi, step,
+        return combo:Add(W.Slider(combo, label, lo, hi, step,
             function() local v = K()[key]; if v == nil then return default end return v end,
-            function(v) K()[key] = v; ComboChanged() end, fmt, CW), C3, y)
+            function(v) K()[key] = v; ComboChanged(); ns.Plates.Refresh() end, fmt, CW), C3, y)
     end
-    ComboSlider("Dot size", "size", 10, 6, 20, 1, W.px, -66)
-    ComboSlider("Distance from level", "radius", 0, -8, 20, 1, W.signed, -110)
-    ComboSlider("Horizontal", "x", 0, -60, 60, 1, W.signed, -154)
-    ComboSlider("Vertical", "y", 0, -40, 40, 1, W.signed, -198)
+    -- (the pips' height: 70% of this; the row is centred over the bar's top edge, its width set by the bar)
+    ComboSlider("Size", "size", 10, 6, 20, 1, W.px, -66).tooltip =
+        "How tall the pips are. They sit in a row over the top edge of the bar, centred, a little narrower than the bar."
     ComboSlider("Glow strength", "glow", 1.0, 0, 1, 0.05,
-        function(v) return v <= 0 and "off" or W.percent(v) end, -242)
-    ComboSlider("Background", "bgAlpha", 0.65, 0, 1, 0.05, W.percent, -286)
-    ComboSlider("Dark outline", "edge", 0.9, 0, 1, 0.05,
-        function(v) return v <= 0 and "off" or W.percent(v) end, -436)
+        function(v) return v <= 0 and "off" or W.percent(v) end, -110)
+    ComboSlider("Dark outline", "edge", 1.0, 0, 1, 0.05,
+        function(v) return v <= 0 and "off" or W.percent(v) end, -154)
+    ComboSlider("Smoke behind", "smoke", 0.75, 0, 1, 0.05,
+        function(v) return v <= 0 and "off" or W.percent(v) end, -198).tooltip =
+        "A soft dark smoke behind the row, so the red pips stand out on a red health bar (when you have aggro)."
 
     combo:Add(W.Swatch(combo, "Point colour",
         function()
             local c = K().color or { 1.0, 0.16, 0.13 }
             return c[1], c[2], c[3]
         end,
-        function(r, g, b) K().color = { r, g, b }; ComboChanged() end), C3, -332)
+        function(r, g, b) K().color = { r, g, b }; ComboChanged() end), C3, -244)
 
     local combatChk = combo:Add(W.Check(combo, "Only in combat",
         function() return K().combatOnly ~= false end,
-        function(v) K().combatOnly = v; ComboChanged() end, CW), C3, -410)
-    combatChk.tooltip = "The dots appear when combat starts and go when it ends. Off: they show whenever you have a target."
-
-    local tightChk = combo:Add(W.Check(combo, "Tight cluster",
-        function() return K().tight ~= false end,
-        function(v) K().tight = v; ComboChanged() end, CW), C3, -358)
-    tightChk.tooltip = "Packs the five dots close to the level badge, no taller than the badge, "
-        .. "which leaves room above and below for the Claw and Shred icons."
-
+        function(v) K().combatOnly = v; ComboChanged() end, CW), C3, -270)
+    combatChk.tooltip = "The pips appear when combat starts and go when it ends. Off: they show whenever you have a target."
 
     combo:Add(W.Button(combo, "Reset combo points", 140, function()
         ns.Combo.Reset()
         combo:SyncAll()
-    end), C3 + 60, -384)
+    end), C3, -304)
 
-    combo.note = W.Note(combo, "", C3, -480, CW)
+    combo.note = W.Note(combo, "", C3, -340, CW)
     function combo:OnSync()
         self.note:SetText(ns.Combo.Eligible()
             and "An enemy target shows 3 points as a preview (friendly ones keep the game's own plate)."
             or "This character has no combo points, so nothing shows outside this preview.")
     end
 
-    -- Range crescent -------------------------------------------------
+    -- Range sections (Hunter) ----------------------------------------
     local function Z() return ns.Crescent.Settings() or {} end
     local function CresChanged() ns.Crescent.Refresh() end
     local RB = ns.RangeBar
@@ -110,17 +109,12 @@ local function BuildSubs(panel, C3, CW)
     cres.showChk = cres:Add(W.Check(cres, "Show on target (Hunter, bow)",
         function() return Z().enabled end,
         function(v) Z().enabled = v; CresChanged() end, CW), C3, -38)
+    cres:Add(W.Slider(cres, "Height", 6, 20, 1,
+        function() return Z().height or 11 end,
+        function(v) Z().height = v; CresChanged() end, W.px, CW), C3, -66).tooltip =
+        "The four sections sit in a row over the top edge of the bar, centred, a little narrower than the bar."
 
-    local function CresSlider(label, key, lo, hi, fmt, y)
-        cres:Add(W.Slider(cres, label, lo, hi, 1,
-            function() return Z()[key] end,
-            function(v) Z()[key] = v; CresChanged() end, fmt, CW), C3, y)
-    end
-    CresSlider("Horizontal", "x", -80, 80, W.signed, -66)
-    CresSlider("Vertical", "y", -60, 60, W.signed, -110)
-    CresSlider("Size (grows from the centre)", "size", 16, 120, W.px, -154)
-
-    -- two colours; in the dead zone and out of shoot range there is no crescent
+    -- the lit section's colour in each zone
     for i, entry in ipairs(ns.CRESCENT_COLOR_KEYS) do
         local key = entry[1]
         cres:Add(W.Swatch(cres, entry[2],
@@ -132,37 +126,30 @@ local function BuildSubs(panel, C3, CW)
                 Z().colors = Z().colors or {}
                 Z().colors[key] = { r, g, b }
                 CresChanged()
-            end), C3 + (i - 1) * 112, -198)
+            end), C3 + ((i - 1) % 2) * 112, -112 - math.floor((i - 1) / 2) * 24)
     end
 
     local shapes = cres:Add(W.Check(cres, "Pulse in melee",
-        function() return Z().shapes end,
-        function(v) Z().shapes = v; CresChanged() end, 108), C3, -222)
-    shapes.tooltip = "Melee range: the red crescent pulses, so the two states differ by more than colour. "
-        .. "Off: a steady crescent."
-
+        function() return Z().shapes ~= false end,
+        function(v) Z().shapes = v; CresChanged() end, 108), C3, -164)
+    shapes.tooltip = "Melee range: the red section pulses. Off: steady."
     local glowChk = cres:Add(W.Check(cres, "Glow",
         function() return Z().glow ~= false end,
-        function(v) Z().glow = v; CresChanged() end, 108), C3 + 112, -222)
-    local rimChk = cres:Add(W.Check(cres, "Silver border",
+        function(v) Z().glow = v; CresChanged() end, 108), C3 + 112, -164)
+    glowChk.tooltip = "A soft glow round the lit section in melee and shoot range."
+    local rimChk = cres:Add(W.Check(cres, "Silver frame",
         function() return Z().border ~= false end,
-        function(v) Z().border = v; CresChanged() end, 108), C3, -246)
-    rimChk.tooltip = "A thin classic silver rim round the crescent."
+        function(v) Z().border = v; CresChanged() end, 108), C3, -188)
+    rimChk.tooltip = "A thin silver frame round each section, like the combo points."
     cres:Add(W.Slider(cres, "Dark outline", 0, 1, 0.05,
         function() return Z().edge == nil and 1 or Z().edge end,
         function(v) Z().edge = v; CresChanged() end,
-        function(v) return v <= 0 and "off" or W.percent(v) end, CW), C3, -428)
-    local domeChk = cres:Add(W.Check(cres, "Dome shading",
-        function() return Z().dome ~= false end,
-        function(v) Z().dome = v; CresChanged() end, 108), C3 + 112, -246)
-    domeChk.tooltip = "Darkens the colour next to the silver rim so the crescent looks "
-        .. "domed, brightest along its middle."
-    local ccChk = cres:Add(W.Check(cres, "Move CC icons aside",
-        function() return Z().moveCC ~= false end,
-        function(v) Z().moveCC = v; CresChanged() end, CW), C3, -270)
-    ccChk.tooltip = "Blizzard draws the shared crowd-control icon under the level badge, "
-        .. "where the crescent is. While the crescent shows, it is moved out to its right."
-    glowChk.tooltip = "A soft glow round the crescent in the zone colour."
+        function(v) return v <= 0 and "off" or W.percent(v) end, CW), C3, -362)
+    cres:Add(W.Slider(cres, "Smoke behind", 0, 1, 0.05,
+        function() return Z().smoke == nil and 0.75 or Z().smoke end,
+        function(v) Z().smoke = v; CresChanged() end,
+        function(v) return v <= 0 and "off" or W.percent(v) end, CW), C3, -406).tooltip =
+        "A soft dark smoke behind the sections, so they stand out on the health bar."
 
     -- the range detection behind it
     local function RangeSlider(label, lo, hi, get, set, fmt, y)
@@ -170,28 +157,28 @@ local function BuildSubs(panel, C3, CW)
     end
     RangeSlider("Dead zone top (yd)", 0, 20,
         function() return RB.Settings().minRange end,
-        function(v) RB.Settings().minRange = v; RB.Layout() end, nil, -296)
+        function(v) RB.Settings().minRange = v; RB.Layout() end, nil, -228)
     RangeSlider("Max ranged range (yd)", 0, 60,
         function() return RB.Settings().maxOverride end,
         function(v) RB.Settings().maxOverride = v; RB.Layout() end,
-        function(v) if v < 1 then return "auto" end return tostring(v) end, -340)
+        function(v) if v < 1 then return "auto" end return tostring(v) end, -272)
     RangeSlider("Nameplate distance (yd)", 10, 60,
         function() return RB.NameplateMax() end,
-        function(v) RB.SetNameplateMax(v) end, nil, -384)
+        function(v) RB.SetNameplateMax(v) end, nil, -316)
 
-    cres:Add(W.Button(cres, "Reset crescent", 108, function()
+    cres:Add(W.Button(cres, "Reset sections", 108, function()
         ns.Crescent.Reset()
         cres:SyncAll()
-    end), C3, -474)
+    end), C3, -452)
     local dbg = cres:Add(W.Button(cres, "Debug to chat", 108, function()
         ns.RangeBar.Command("crescent debug")
         ns.RangeBar.Command("debug")
-    end), C3 + 112, -474)
-    dbg.tooltip = "Prints what the crescent and the range checks see on your target."
+    end), C3 + 112, -452)
+    dbg.tooltip = "Prints what the range sections and the range checks see on your target."
 
     function cres:OnSync()
         self.showChk.tooltip = RB.HasBow()
-            and "Bow equipped: the crescent is live on your target."
+            and "Bow equipped: the range sections are live on your target."
             or "Needs a Hunter with a bow equipped; until then this is only a preview."
     end
 
