@@ -49,6 +49,9 @@ ns.PLATES_DEFAULTS = {
     range30     = true,          -- blue brackets in an enemy's level box while it is in range of your 30-yard spells
     range30Berry = false,        -- (Berry Mode keeps its own on / off for them, off until turned on)
     range30Color = { 0.5, 0.83, 1 },
+    meleeMarks  = true,          -- red marks mid-side in the level box while you are in melee range (melee classes)
+    meleeMarksBerry = false,     -- (off in Berry Mode until turned on there)
+    meleeMarkColor = { 0.92, 0.14, 0.12 },
     cast        = true,
     castHeight  = 18,
     castGap     = 2,
@@ -162,6 +165,30 @@ local function PixelOf(frame)
     local es = frame and frame.GetEffectiveScale and frame:GetEffectiveScale() or 1
     if type(es) ~= "number" or es <= 0 then es = 1 end
     return factor / es
+end
+
+ns.PixelOf = PixelOf
+
+-- sizes and places on whole screen pixels from one origin (a holder's centre), so every edge has the
+-- same fraction of a pixel and they all round the same way as the plate moves: a line keeps its
+-- thickness instead of flickering between 0, 1 and 2 px. Size(v) and At(v): a whole number of
+-- pixels; px: one pixel; Box(t, origin, cx, w, h): t's top-left corner on a whole pixel from the
+-- origin's centre, w x h (whole pixels), centred on cx as near as whole pixels allow.
+function ns.PixelGrid(frame)
+    local u = PixelOf(frame)
+    local function At(v) return math.floor(v / u + 0.5) * u end
+    return {
+        px = u,
+        Size = function(v) return math.max(1, math.floor(v / u + 0.5)) * u end,
+        At = At,
+        Box = function(t, origin, cx, w, h)
+            -- whole pixels counted from the centre, so a box two pixels wider sits exactly one further out
+            local wp, hp = math.floor(w / u + 0.5), math.floor(h / u + 0.5)
+            local left = math.floor(cx / u + 0.5) - math.floor(wp / 2)
+            t:ClearAllPoints(); t:SetSize(w, h)
+            t:SetPoint("TOPLEFT", origin, "CENTER", left * u, math.ceil(hp / 2) * u)
+        end,
+    }
 end
 
 local function Text(parent, size, justify)
@@ -313,6 +340,61 @@ local function BlizzIconWidth(dl)
     end)
     return blizzIconW
 end
+-- what Blizzard had on its debuff row and its health bar box before we changed them, so a plate that
+-- goes back to the game (a friendly player, a plate handed to another unit) gets them back exactly.
+-- Without this a resized row stayed on the plate: a friendly player's debuff showed huge.
+local blizzOrig = setmetatable({}, { __mode = "k" })
+local function KeepOrig(obj, what)
+    local o = blizzOrig[obj]
+    if not o then o = {}; blizzOrig[obj] = o end
+    if what == "scale" and o.scale == nil then
+        local ok, sc = pcall(obj.GetScale, obj)
+        o.scale = ok and type(sc) == "number" and sc or 1
+    elseif what == "points" and o.points == nil then
+        pcall(function()
+            local pts = {}
+            for i = 1, obj:GetNumPoints() do
+                local a, b, c, x, y = obj:GetPoint(i)
+                pts[i] = { a, b, c, x, y }
+            end
+            o.points = pts
+        end)
+    elseif what == "size" and o.w == nil then
+        pcall(function()
+            local w, h = obj:GetSize()
+            if type(w) == "number" and type(h) == "number" then o.w, o.h = w, h end
+        end)
+    end
+end
+local function RestoreBlizzAuras(pl)
+    local uf = pl.plate and pl.plate.UnitFrame
+    local af = type(uf) == "table" and uf.AurasFrame
+    local dl = type(af) == "table" and af.DebuffListFrame
+    if type(dl) == "table" and blizzOrig[dl] then
+        local o = blizzOrig[dl]
+        blizzOrig[dl] = nil
+        dl.ownPlacing = true
+        pcall(dl.SetScale, dl, o.scale or 1)
+        if o.points and #o.points > 0 then
+            pcall(function()
+                dl:ClearAllPoints()
+                for _, p in ipairs(o.points) do dl:SetPoint(p[1], p[2], p[3], p[4], p[5]) end
+            end)
+        end
+        dl.ownPlacing = false
+    end
+    local box = type(uf) == "table" and uf.HealthBarsContainer
+    if type(box) == "table" and blizzOrig[box] then
+        local o = blizzOrig[box]
+        blizzOrig[box] = nil
+        if o.w then
+            box.ownFitting = true
+            pcall(box.SetSize, box, o.w, o.h)
+            box.ownFitting = false
+        end
+    end
+end
+
 -- Blizzard's debuff row sized so its icons come out at our icon size (the Icon size slider)
 local function SizeBlizzDebuffs(pl, dl)
     pcall(function()
@@ -322,6 +404,7 @@ local function SizeBlizzDebuffs(pl, dl)
         if type(fe) ~= "number" or type(pe) ~= "number" or pe <= 0 then return end
         local want = (db.auraSize or 20) * fe / (BlizzIconWidth(dl) * pe)
         if math.abs((dl:GetScale() or 1) - want) > 0.001 then
+            KeepOrig(dl, "scale")
             dl.ownPlacing = true
             dl:SetScale(want)
             dl.ownPlacing = false
@@ -337,6 +420,7 @@ local function BlizzDebuffPoint(pl, dl)
         local fe, de = pl.frame:GetEffectiveScale(), dl:GetEffectiveScale()
         if type(fe) == "number" and type(de) == "number" and de > 0 then k = fe / de end
     end)
+    KeepOrig(dl, "points")
     dl:ClearAllPoints()
     dl:SetPoint("BOTTOMLEFT", pl.frame, "TOPLEFT", (db.debuffX or 0) * k, AuraLift() * k)
 end
@@ -377,6 +461,7 @@ local function PlaceBlizzDebuffs(pl)
             if type(fe) ~= "number" or type(be) ~= "number" or be <= 0 then return end
             -- on-screen size of our bar, in this frame's own units
             local w, h = db.width * fe / be, db.height * fe / be
+            KeepOrig(self, "size")
             self.ownFitting = true
             local ok, err = pcall(self.SetSize, self, w, h)
             pl.boxFit = ok and ("accepted, %.0f x %.0f"):format(w, h) or ("refused: " .. tostring(err))
@@ -598,6 +683,15 @@ local function Create(plate)
         end
         r:Hide()
         lv.r30 = r
+        -- melee range: a short red mark in the middle of each side, between the brackets
+        local m = CreateFrame("Frame", nil, lv)
+        m.dark, m.lit = {}, {}
+        for i = 1, 4 do
+            m.dark[i] = m:CreateTexture(nil, "ARTWORK", nil, 1); m.dark[i]:SetColorTexture(0, 0, 0, 1)
+            m.lit[i] = m:CreateTexture(nil, "ARTWORK", nil, 2)
+        end
+        m:Hide()
+        lv.melee = m
     end
     -- the level number sits above the meter
     lv.top = CreateFrame("Frame", nil, lv)
@@ -726,6 +820,24 @@ SnapHair = function(pl)
                 dark:ClearAllPoints(); dark:SetPoint(pt, r, pt, sx * (inset - u), sy * (inset - u)); dark:SetSize(w2 + 2 * u, h2 + 2 * u)
             end
         end
+        -- the melee marks: on the same lines as the brackets, centred on each side, a pixel clear of the
+        -- brackets' arms at each end (and so off the level number in the middle)
+        local m = lv.melee
+        if m then
+            local horiz = math.floor((lw - 2 * (inset + arm + u)) / u) * u     -- top and bottom
+            local vert = math.floor((h - 2 * (inset + arm + u)) / u) * u       -- left and right
+            local sides = { { "TOP", 0, -1, horiz, t }, { "BOTTOM", 0, 1, horiz, t }, { "LEFT", 1, 0, t, vert }, { "RIGHT", -1, 0, t, vert } }
+            for i, k in ipairs(sides) do
+                local pt, sx, sy, w2, h2 = k[1], k[2], k[3], k[4], k[5]
+                local ok = w2 >= u and h2 >= u
+                local lit, dark = m.lit[i], m.dark[i]
+                lit:SetShown(ok); dark:SetShown(ok)
+                if ok then
+                    lit:ClearAllPoints(); lit:SetPoint(pt, m, pt, sx * inset, sy * inset); lit:SetSize(w2, h2)
+                    dark:ClearAllPoints(); dark:SetPoint(pt, m, pt, sx * (inset - u), sy * (inset - u)); dark:SetSize(w2 + 2 * u, h2 + 2 * u)
+                end
+            end
+        end
     end
 end
 
@@ -784,6 +896,11 @@ local function Layout(pl)
         r.size = { lw, h }
         local c = db.range30Color or { 0.5, 0.83, 1 }
         for i = 1, 8 do r.lit[i]:SetColorTexture(c[1], c[2], c[3], 1) end
+        local m = lv.melee
+        m:ClearAllPoints(); m:SetPoint("TOPLEFT", lv, "TOPLEFT", 0, 0); m:SetSize(lw, h)
+        m:SetFrameLevel(lv:GetFrameLevel() + 4)
+        local mc = db.meleeMarkColor or { 0.92, 0.14, 0.12 }
+        for i = 1, 4 do m.lit[i]:SetColorTexture(mc[1], mc[2], mc[3], 1) end
     end
     SnapHair(pl)
     local small
@@ -1326,6 +1443,7 @@ local function Auras(pl)
     local blocked = db.auras ~= false and list == nil and canAttack ~= false
     if blocked ~= (pl.auraBlocked or false) then
         pl.auraBlocked = blocked
+        if not blocked then RestoreBlizzAuras(pl) end
         QuietPlate(pl)
         PlaceCC(pl)
     end
@@ -1575,7 +1693,9 @@ local function Release(pl)
     pl.frame:Hide()
     pl.cast:Hide()
     ReleaseCC(pl)
+    RestoreBlizzAuras(pl)
     RestorePlate(pl)
+    pl.auraBlocked = false
     pl.unit = nil
 end
 
@@ -1814,6 +1934,15 @@ local function R30InRange(unit)
     if res == nil then return nil end
     return res == true or res == 1
 end
+-- the melee marks: only for classes that fight in melee (casters have no use for them)
+local MELEE_CLASSES = { WARRIOR = true, ROGUE = true, HUNTER = true, DRUID = true, PALADIN = true, SHAMAN = true }
+local function MeleeOn()
+    if not db then return false end
+    local _, class = UnitClass("player")
+    if not MELEE_CLASSES[Plain(class) or ""] then return false end
+    if ns.BerryMode and ns.BerryMode() then return db.meleeMarksBerry == true end
+    return db.meleeMarks ~= false
+end
 local function R30Draw(pl)
     local r = pl.lv and pl.lv.r30
     if not r then return end
@@ -1821,6 +1950,13 @@ local function R30Draw(pl)
     if show then
         if not r:IsShown() then r:Show() end
     elseif r:IsShown() then r:Hide() end
+    local m = pl.lv.melee
+    if m then
+        local near = MeleeOn() and pl.unit and ns.RangeBar and ns.RangeBar.InMelee and ns.RangeBar.InMelee(pl.unit) == true
+        if near then
+            if not m:IsShown() then m:Show() end
+        elseif m:IsShown() then m:Hide() end
+    end
 end
 do
     local f = CreateFrame("Frame")
@@ -2058,6 +2194,12 @@ local function PaintSample(pl, anchor, opt)
         for i = 1, 8 do r.lit[i]:SetColorTexture(c[1], c[2], c[3], 1) end
         r:SetShown(db.range30 ~= false)
     end
+    local m = pl.lv.melee
+    if m then
+        local mc = db.meleeMarkColor or { 0.92, 0.14, 0.12 }
+        for i = 1, 4 do m.lit[i]:SetColorTexture(mc[1], mc[2], mc[3], 1) end
+        m:SetShown(db.meleeMarks ~= false)
+    end
     -- a cast part done: the colour receded a third of the way towards the icon
     local c = pl.cast
     if db.cast ~= false then
@@ -2104,6 +2246,16 @@ ns.Plates = {
         RefreshAll()
     end,
     R30Spell = function() return R30Spell() end,
+    MeleeOn = function()            -- the setting itself (the class check is the drawing's)
+        if not db then return false end
+        if ns.BerryMode() then return db.meleeMarksBerry == true end
+        return db.meleeMarks ~= false
+    end,
+    SetMeleeOn = function(v)
+        if not db then return end
+        if ns.BerryMode() then db.meleeMarksBerry = v and true or false else db.meleeMarks = v and true or false end
+        RefreshAll()
+    end,
     LeftEdge = function() return ((db and db.levelGap) or 0) + ((db and db.levelWidth) or 34) end,
     Settings = function() return db end,
     Refresh = RefreshAll,

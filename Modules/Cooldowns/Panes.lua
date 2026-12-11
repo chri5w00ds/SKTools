@@ -35,6 +35,7 @@ local function Plain(v)
     if issecretvalue and issecretvalue(v) then return nil end
     return v
 end
+local function issecret(v) return issecretvalue ~= nil and issecretvalue(v) == true end
 local function Ask(fn, ...)
     if not fn then return nil end
     local ok, a, b, c, d, e = pcall(fn, ...)
@@ -89,6 +90,10 @@ ns.CDM_DEFAULTS = {
     bars    = { x = -240, y = -96,  width = 168, height = 16 },
     -- the pet frame: free-standing, placed by the top of its bars (debuffs above, skills below)
     pet     = { x = -280, y = -136, width = 160, health = 16, power = 8, xp = 3, icon = 22, debuff = 20,
+                show = true, showBerry = false, hideBlizzard = true },
+    -- the focus frame: the pet frame's look for your focus; a cast bar while it casts, your debuffs on it
+    -- above and its own buffs below (all right-aligned)
+    focus   = { x = 280, y = -136, width = 160, health = 16, power = 8, cast = 14, debuff = 20, buff = 20,
                 show = true, showBerry = false, hideBlizzard = true },
     -- our resource display (the block's bars): the settings the Blizzard one had
     res     = { alpha = 1, gradient = 0, cylinder = 0, druidEnergy = false, colors = {} },
@@ -2496,6 +2501,369 @@ local function DrawPet()
     state.panes.pet = (d.sample and "sample" or "pet") .. (" %d skills, %d debuffs%s"):format(nk, nd, hasXP and ", experience" or "")
 end
 
+
+----------------------------------------------------------------------
+-- The focus frame: the pet frame's look for your focus. Its name above (right-aligned), health (its
+-- level at the left end) and power; a cast bar under them only while it casts, as on the nameplates
+-- (yellow, deep orange when aimed at you; the spell's icon at the right end, the colour receding
+-- towards it); your debuffs on it above and the buffs it cast on itself below, both right-aligned.
+-- A buff that makes it immune, or turns your damage away, gets a gold border and a gold shield.
+----------------------------------------------------------------------
+
+local FOCUS_SHIELD = {      -- by spell ID, and by name for ranks and clients not listed
+    ids = { [642] = true, [1020] = true, [498] = true, [5573] = true, [1022] = true, [5599] = true, [10278] = true,
+        [11958] = true, [45438] = true, [19263] = true, [31224] = true, [23920] = true, [19752] = true,
+        [48707] = true, [710] = true, [18647] = true },
+    names = { ["Divine Shield"] = true, ["Divine Protection"] = true, ["Blessing of Protection"] = true,
+        ["Hand of Protection"] = true, ["Ice Block"] = true, ["Deterrence"] = true, ["Cloak of Shadows"] = true,
+        ["Spell Reflection"] = true, ["Divine Intervention"] = true, ["Anti-Magic Shell"] = true, ["Banish"] = true,
+        ["Invulnerability"] = true, ["Immune"] = true },
+}
+local function FocusShield(id, name)
+    id, name = Plain(id), Plain(name)
+    return (type(id) == "number" and FOCUS_SHIELD.ids[id]) or (type(name) == "string" and FOCUS_SHIELD.names[name]) or false
+end
+
+local function FocusOn()
+    if not db then return false end
+    local s = db.focus
+    if type(s) ~= "table" then return false end
+    if ns.BerryMode and ns.BerryMode() then return s.showBerry == true end
+    return s.show ~= false
+end
+
+-- the game's focus frame: see-through (and not taking the mouse) while ours shows; back after
+local blizzFocusHidden = false
+local function BlizzardFocus(hide)
+    local f = _G.FocusFrame
+    if type(f) ~= "table" or not f.SetAlpha then return end
+    if hide then
+        if (f:GetAlpha() or 1) ~= 0 then pcall(f.SetAlpha, f, 0) end
+        if not InCombat() and f.IsMouseEnabled and f:IsMouseEnabled() then pcall(f.EnableMouse, f, false) end
+        blizzFocusHidden = true
+    elseif blizzFocusHidden then
+        if InCombat() then return end
+        pcall(f.SetAlpha, f, 1); pcall(f.EnableMouse, f, true)
+        blizzFocusHidden = false
+    end
+end
+
+-- one unit's auras by filter: the modern call, else the old one
+local function FocusAuras(filter, limit, keep)
+    local out = {}
+    for i = 1, 40 do
+        local a
+        if C_UnitAuras and C_UnitAuras.GetAuraDataByIndex then
+            a = Ask(C_UnitAuras.GetAuraDataByIndex, "focus", i, filter)
+            if type(a) ~= "table" then break end
+        elseif _G.UnitAura then
+            local ok, name, icon, count, dtype, dur, expires, source, _, _, spellID = pcall(UnitAura, "focus", i, filter)
+            if not (ok and name) then break end
+            a = { name = name, icon = icon, applications = count, dispelName = dtype, duration = dur,
+                expirationTime = expires, sourceUnit = source, spellId = spellID }
+        else
+            break
+        end
+        if keep == nil or keep(a) then
+            out[#out + 1] = { index = i, icon = a.icon, count = Plain(a.applications), type = Plain(a.dispelName),
+                duration = Plain(a.duration), expires = Plain(a.expirationTime), instance = Plain(a.auraInstanceID),
+                filter = filter, shield = FocusShield(a.spellId, a.name) }
+            if #out >= limit then break end
+        end
+    end
+    return out
+end
+
+-- its own buffs: cast by itself (where the game says who cast it; where it will not say, kept)
+local function SelfCast(a)
+    local src = a.sourceUnit
+    if src == nil then return true end
+    local ok, same = pcall(UnitIsUnit, src, "focus")
+    if not ok or issecret(same) then return true end
+    if same == true then return true end
+    return FocusShield(a.spellId, a.name) and true or false     -- a shield on it counts, whoever cast it
+end
+
+-- what there is to show of the focus, or a sample while the panes are unlocked
+local function FocusData()
+    if not Plain(Ask(UnitExists, "focus")) then
+        if not db.unlocked then return nil end
+        return { sample = true, name = "Focus", level = 18, hp = 412, hpMax = 588, pw = 220, pwMax = 300, ptype = 0,
+            cast = { name = "Lightning Bolt", tex = "Interface\\Icons\\Spell_Nature_Lightning", sample = true },
+            debuffs = { { icon = "Interface\\Icons\\Ability_Rogue_Rupture", expires = 0 } },
+            buffs = { { icon = "Interface\\Icons\\Spell_Holy_DivineIntervention", shield = true } } }
+    end
+    local d = { name = Ask(UnitName, "focus"), level = Ask(UnitLevel, "focus") }
+    d.hp, d.hpMax = Ask(UnitHealth, "focus"), Ask(UnitHealthMax, "focus")
+    d.dead = Plain(Ask(UnitIsDead, "focus")) == true
+    d.ptype = Plain(Ask(UnitPowerType, "focus")) or 0
+    d.pw, d.pwMax = Ask(UnitPower, "focus", d.ptype), Ask(UnitPowerMax, "focus", d.ptype)
+    d.debuffs = FocusAuras("HARMFUL|PLAYER", 8)
+    d.buffs = FocusAuras("HELPFUL", 8, SelfCast)
+    -- its cast or channel
+    local name, tex, startMs, endMs, channel
+    local r = { pcall(UnitCastingInfo or function() end, "focus") }
+    if r[1] and r[2] ~= nil then name, tex, startMs, endMs = r[2], r[4], r[5], r[6] end
+    if name == nil and UnitChannelInfo then
+        r = { pcall(UnitChannelInfo, "focus") }
+        if r[1] and r[2] ~= nil then name, tex, startMs, endMs, channel = r[2], r[4], r[5], r[6], true end
+    end
+    if name ~= nil then d.cast = { name = name, tex = tex, start = Plain(startMs), stop = Plain(endMs), channel = channel } end
+    return d
+end
+
+local function FocusTooltip(self)
+    if not _G.GameTooltip then return end
+    GameTooltip:SetOwner(self, "ANCHOR_TOP")
+    if not (Plain(Ask(UnitExists, "focus")) and pcall(GameTooltip.SetUnit, GameTooltip, "focus")) then
+        GameTooltip:SetText("Focus", 1, 1, 1)
+    end
+    GameTooltip:Show()
+end
+
+local function FocusAuraIcon(p, list, i)
+    p[list] = p[list] or {}
+    local f = p[list][i]
+    if f then return f end
+    f = CreateFrame("Frame", nil, p)
+    f.border = f:CreateTexture(nil, "BACKGROUND"); f.border:SetAllPoints(); f.border:SetColorTexture(1, 1, 1, 1)
+    f.tex = f:CreateTexture(nil, "ARTWORK"); f.tex:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+    f.time = f:CreateFontString(nil, "OVERLAY"); f.time:SetFont(FONT_THIN, 9, "OUTLINE")
+    f.time:SetPoint("TOP", f, "BOTTOM", 0, -1)
+    f.count = f:CreateFontString(nil, "OVERLAY"); f.count:SetFont(FONT, 9, "OUTLINE")
+    f.count:SetPoint("BOTTOMRIGHT", -1, 1)
+    -- the gold shield (a shape, not only a colour): immune, or your damage turned away
+    f.shield = f:CreateTexture(nil, "OVERLAY", nil, 2)
+    f.shield:SetTexture("Interface\\Icons\\INV_Shield_06"); f.shield:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+    f.shieldBack = f:CreateTexture(nil, "OVERLAY", nil, 1); f.shieldBack:SetColorTexture(1, 0.82, 0.2, 1)
+    f.shield:Hide(); f.shieldBack:Hide()
+    f:EnableMouse(true)
+    f:SetScript("OnEnter", function(self)
+        if not _G.GameTooltip then return end
+        GameTooltip:SetOwner(self, "ANCHOR_TOP")
+        local ok = false
+        local harm = self.filter and self.filter:find("HARMFUL")
+        if self.instance then
+            local fn = harm and GameTooltip.SetUnitDebuffByAuraInstanceID or GameTooltip.SetUnitBuffByAuraInstanceID
+            if fn then ok = pcall(fn, GameTooltip, "focus", self.instance) end
+        end
+        if not ok and self.index then pcall(GameTooltip.SetUnitAura, GameTooltip, "focus", self.index, self.filter) end
+        GameTooltip:Show()
+    end)
+    f:SetScript("OnLeave", HideTip)
+    p[list][i] = f
+    return f
+end
+
+-- the cast bar's fill where the game gives only start and end times: worked out every frame
+local function FocusCastFrame(c)
+    local fb = c.fallback
+    if not fb then return end
+    local now = GetTime() * 1000
+    local left = math.max(0, fb.e - now)
+    c.yellow:SetValue(left); c.orange:SetValue(left)
+    c.time:SetText(("%.1f"):format(left / 1000))
+end
+
+local function DrawFocus()
+    local p = panes.focus or MakePane("focus", "Focus frame")
+    local s = Settings("focus")
+    local on = FocusOn()
+    local d = on and FocusData() or nil
+    BlizzardFocus(on and s.hideBlizzard ~= false)
+    if not d then Forget(p); p:Hide(); state.panes.focus = on and "no focus" or "off"; return end
+    if not p.health then
+        p.health = MakeBar(p); p.power = MakeBar(p)
+        p.top = CreateFrame("Frame", nil, p)
+        p.top:SetAllPoints(); p.top:SetFrameLevel(p:GetFrameLevel() + 45)
+        p.name = p:CreateFontString(nil, "OVERLAY"); p.name:SetFont(FONT, 12, "OUTLINE")
+        p.name:SetJustifyH("RIGHT")
+        p.lvl = p.top:CreateFontString(nil, "OVERLAY"); p.lvl:SetFont(FONT, 12, "OUTLINE")
+        p.hpText = p.top:CreateFontString(nil, "OVERLAY"); p.hpText:SetFont(FONT_THIN, 10, "")
+        p.pwText = p.top:CreateFontString(nil, "OVERLAY"); p.pwText:SetFont(FONT_THIN, 8, "")
+        -- the cast bar: dark behind, the colour running from the icon at the right end and receding to it
+        local c = CreateFrame("Frame", nil, p)
+        c.back = c:CreateTexture(nil, "BACKGROUND"); c.back:SetAllPoints(); c.back:SetColorTexture(0.06, 0.06, 0.07, 0.95)
+        c.icon = c:CreateTexture(nil, "ARTWORK"); c.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+        c.yellow = CreateFrame("StatusBar", nil, c); c.orange = CreateFrame("StatusBar", nil, c)
+        for _, b in ipairs({ c.yellow, c.orange }) do
+            b:SetStatusBarTexture("Interface\\Buttons\\WHITE8x8")
+            if b.SetReverseFill then b:SetReverseFill(true) end
+            b:SetMinMaxValues(0, 1); b:SetValue(1)
+        end
+        c.orange:SetFrameLevel(c.yellow:GetFrameLevel() + 1)
+        c.text = CreateFrame("Frame", nil, c); c.text:SetAllPoints(); c.text:SetFrameLevel(c.orange:GetFrameLevel() + 1)
+        c.name = c.text:CreateFontString(nil, "OVERLAY"); c.name:SetFont(FONT_THIN, 9, "OUTLINE"); c.name:SetJustifyH("RIGHT")
+        c.time = c.text:CreateFontString(nil, "OVERLAY"); c.time:SetFont(FONT_THIN, 9, "OUTLINE")
+        c:SetScript("OnUpdate", FocusCastFrame)
+        c:Hide()
+        p.cast = c
+        p:EnableMouse(true)
+        p:SetScript("OnEnter", FocusTooltip); p:SetScript("OnLeave", HideTip)
+    end
+    p.data = d
+    SetColor(p.health, ResColor("health"))
+    SetColor(p.power, ResColor(POWER_KEY[d.ptype] or "other"))
+    for _, b in ipairs({ p.health, p.power }) do ResStyle(b); b.left:SetText(""); b.right:SetText("") end
+    local nd, nb = #d.debuffs, #d.buffs
+    local casting = d.cast ~= nil
+    local geo = NeedsLayout(p, s, s.width, s.health, s.power, s.cast, s.debuff, s.buff, nd, nb, casting and 1 or 0)
+    if geo then p.lines:Done(); p.rings:Done() end
+    local px = Px(p)
+    local function Pix(v, def) return math.max(px, math.floor((tonumber(v) or def) / px + 0.5) * px) end
+    local w = Pix(s.width, 160)
+    local hh, ph, ch = Pix(s.health, 16), Pix(s.power, 8), Pix(s.cast, 14)
+    local ds, bs = Pix(s.debuff, 20), Pix(s.buff, 20)
+    local fs = math.max(9, math.floor(hh * 0.68 + 0.5))
+    local now = GetTime()
+    -- an aura row, right-aligned from the frame's right edge
+    local function Row(list, key, size, top)
+        for i, e in ipairs(list) do
+            local f = FocusAuraIcon(p, key, i)
+            f.index, f.instance, f.filter = e.index, e.instance, e.filter
+            if geo then
+                f:ClearAllPoints(); f:SetSize(size, size)
+                f:SetPoint("TOPRIGHT", p, "TOP", w / 2 - (i - 1) * (size + 4), -top)
+                f.tex:ClearAllPoints(); f.tex:SetPoint("TOPLEFT", px, -px); f.tex:SetPoint("BOTTOMRIGHT", -px, px)
+                f.time:SetFont(FONT_THIN, math.max(8, math.floor(size * 0.45)), "OUTLINE")
+                f.count:SetFont(FONT, math.max(8, math.floor(size * 0.42)), "OUTLINE")
+                local sh = math.max(8, math.floor(size * 0.5 + 0.5))
+                f.shieldBack:ClearAllPoints(); f.shieldBack:SetSize(sh + 2 * px, sh + 2 * px)
+                f.shieldBack:SetPoint("CENTER", f, "TOPRIGHT", -px, -px)
+                f.shield:ClearAllPoints(); f.shield:SetSize(sh, sh); f.shield:SetPoint("CENTER", f.shieldBack, "CENTER")
+            end
+            pcall(f.tex.SetTexture, f.tex, e.icon)
+            local c
+            if e.shield then c = { 1, 0.82, 0.2 }
+            elseif key == "debuffs" then c = DEBUFF_COLORS[e.type or "none"] or DEBUFF_COLORS.none
+            else c = { 0.55, 0.55, 0.58 } end
+            f.border:SetColorTexture(c[1], c[2], c[3], 1)
+            f.shield:SetShown(e.shield == true); f.shieldBack:SetShown(e.shield == true)
+            local left = type(e.expires) == "number" and e.expires > 0 and (e.expires - now) or nil
+            f.time:SetText(left and left > 0 and TimeLeft(left) or "")
+            f.count:SetText(type(e.count) == "number" and e.count > 1 and tostring(e.count) or "")
+            f:Show()
+        end
+        for i = #list + 1, #(p[key] or {}) do p[key][i]:Hide() end
+    end
+    -- your debuffs above
+    local rowD = nd > 0 and (ds + 12) or 0
+    Row(d.debuffs, "debuffs", ds, 0)
+    local nameH = fs + 4
+    local barsTop = rowD + nameH
+    local y = barsTop
+    local function Strip(b, h, n)
+        if geo then
+            if n > 1 then Seam(p, -w / 2, y - px / 2, w, px) end
+            b:ClearAllPoints(); b:SetPoint("TOPLEFT", p, "TOP", -w / 2, -y); b:SetSize(w, h); b:Show()
+        end
+        y = y + h
+    end
+    Strip(p.health, hh, 1)
+    pcall(p.health.SetMinMaxValues, p.health, 0, d.hpMax or 1); pcall(p.health.SetValue, p.health, d.hp or 0)
+    Strip(p.power, ph, 2)
+    pcall(p.power.SetMinMaxValues, p.power, 0, d.pwMax or 1); pcall(p.power.SetValue, p.power, d.pw or 0)
+    -- the cast bar, only while it casts
+    local c = p.cast
+    if casting then
+        if geo then
+            Seam(p, -w / 2, y - px / 2, w, px)
+            c:ClearAllPoints(); c:SetPoint("TOPLEFT", p, "TOP", -w / 2, -y); c:SetSize(w, ch)
+            c.icon:ClearAllPoints(); c.icon:SetPoint("TOPRIGHT"); c.icon:SetPoint("BOTTOMRIGHT"); c.icon:SetWidth(ch)
+            for _, b in ipairs({ c.yellow, c.orange }) do
+                b:ClearAllPoints(); b:SetPoint("TOPLEFT", c, "TOPLEFT"); b:SetPoint("BOTTOMRIGHT", c.icon, "BOTTOMLEFT")
+            end
+            local tf = math.max(8, math.floor(ch * 0.66 + 0.5))
+            c.name:SetFont(FONT_THIN, tf, "OUTLINE"); c.time:SetFont(FONT_THIN, tf, "OUTLINE")
+            c.name:ClearAllPoints(); c.name:SetPoint("RIGHT", c.icon, "LEFT", -4, 0); c.name:SetWidth(math.max(10, w - ch - 36))
+            c.time:ClearAllPoints(); c.time:SetPoint("LEFT", c, "LEFT", 4, 0)
+        end
+        local cc = (db.res and db.res.castColor) or { 0.95, 0.78, 0.25 }
+        local mc = { 0.88, 0.30, 0.06 }
+        local pdb = ns.Plates and ns.Plates.Settings and ns.Plates.Settings()
+        if pdb then cc, mc = pdb.castColor or cc, pdb.castMeColor or mc end
+        c.yellow:SetStatusBarColor(cc[1], cc[2], cc[3], 1); c.orange:SetStatusBarColor(mc[1], mc[2], mc[3], 1)
+        local e = d.cast
+        pcall(c.name.SetText, c.name, e.name)
+        pcall(c.icon.SetTexture, c.icon, e.tex)
+        local key = tostring(e.name) .. "|" .. tostring(e.start) .. "|" .. tostring(e.stop)
+        if key ~= c.key then
+            c.key = key
+            c.fallback = nil
+            local done = false
+            if not e.sample then
+                local fn = e.channel and _G.UnitChannelDuration or _G.UnitCastingDuration
+                if fn and c.yellow.SetTimerDuration then
+                    local ok, dur = pcall(fn, "focus")
+                    if ok and dur ~= nil then
+                        local E = _G.Enum
+                        local interp = E and E.StatusBarInterpolation and E.StatusBarInterpolation.Immediate
+                        local dir = E and E.StatusBarTimerDirection and E.StatusBarTimerDirection.RemainingTime
+                        done = pcall(c.yellow.SetTimerDuration, c.yellow, dur, interp, dir)
+                        pcall(c.orange.SetTimerDuration, c.orange, dur, interp, dir)
+                        c.time:SetText("")
+                    end
+                end
+            end
+            if not done then
+                if type(e.start) == "number" and type(e.stop) == "number" and e.stop > e.start then
+                    c.fallback = { s = e.start, e = e.stop }
+                    for _, b in ipairs({ c.yellow, c.orange }) do b:SetMinMaxValues(0, e.stop - e.start) end
+                    FocusCastFrame(c)
+                else
+                    -- a sample (or no times given): two thirds left
+                    for _, b in ipairs({ c.yellow, c.orange }) do b:SetMinMaxValues(0, 1); b:SetValue(e.sample and 0.65 or 1) end
+                    c.time:SetText(e.sample and "1.4" or "")
+                end
+            end
+        end
+        -- deep orange when it is aiming at you (a yes / no the game may keep hidden)
+        local ok2, aimed = pcall(UnitIsUnit, "focustarget", "player")
+        if e.sample then c.orange:SetAlpha(0)
+        elseif ok2 and issecret(aimed) and c.orange.SetAlphaFromBoolean then pcall(c.orange.SetAlphaFromBoolean, c.orange, aimed, 1, 0)
+        else c.orange:SetAlpha(ok2 and aimed == true and 1 or 0) end
+        c:Show()
+        y = y + ch
+    else
+        c:Hide(); c.key = nil; c.fallback = nil
+    end
+    local barsBottom = y
+    -- texts on the bars
+    if d.dead then
+        p.hpText:SetText(""); p.pwText:SetText("")
+    else
+        if not pcall(p.hpText.SetFormattedText, p.hpText, "%s / %s", d.hp, d.hpMax) then p.hpText:SetText("") end
+        if not pcall(p.pwText.SetFormattedText, p.pwText, "%s / %s", d.pw, d.pwMax) then p.pwText:SetText("") end
+    end
+    p.lvl:SetText(Plain(d.level) and tostring(Plain(d.level)) or "")
+    p.name:SetText(Plain(d.name) or "")
+    local grey = d.dead and 0.55 or nil
+    if grey then p.name:SetTextColor(grey, grey, grey); p.lvl:SetTextColor(grey, grey, grey)
+    else p.name:SetTextColor(1, 1, 1); p.lvl:SetTextColor(1, 0.82, 0) end
+    if geo then
+        p.name:SetFont(FONT, fs, "OUTLINE")
+        p.name:ClearAllPoints(); p.name:SetPoint("BOTTOMRIGHT", p, "TOP", w / 2 - 1, -(barsTop - 2))
+        p.lvl:SetFont(FONT, fs, "OUTLINE")
+        p.lvl:ClearAllPoints(); p.lvl:SetPoint("LEFT", p.health, "LEFT", 4, 0)
+        for t, b in pairs({ [p.hpText] = p.health, [p.pwText] = p.power }) do
+            t:SetFont(FONT_THIN, math.max(8, math.floor(b:GetHeight() * 0.68 + 0.5)), "")
+            t:SetShadowColor(0, 0, 0, 1); t:SetShadowOffset(1, -1); t:SetTextColor(1, 1, 1)
+            t:ClearAllPoints(); t:SetPoint("CENTER", b, "CENTER", 0, 0)
+        end
+        Ring(p, -w / 2, barsTop, w, barsBottom - barsTop, barsBottom - barsTop)
+    end
+    -- its own buffs below, right-aligned
+    y = barsBottom + 5
+    Row(d.buffs, "buffs", bs, y)
+    if nb > 0 then y = y + bs + 12 end
+    if geo then
+        Place(p, s, w, math.max(y, barsBottom), "top", barsTop)
+        p.lines:Trim(); p.rings:Trim()
+    end
+    p:Show()
+    state.panes.focus = (d.sample and "sample" or "focus") .. (" %d debuffs, %d buffs%s"):format(nd, nb, casting and ", casting" or "")
+end
+
 -- Blizzard's personal resource display: off while our block shows health and power
 local prdOff = false
 local function PRD()
@@ -2549,6 +2917,7 @@ local function Update()
     Safe("gear pane", DrawIconPane, "gear", "Cooldowns: gear")              -- after the items row: it sits on top of it
     Safe("tracked bars pane", DrawBars)
     Safe("pet frame", DrawPet)
+    Safe("focus frame", DrawFocus)
     PRD()
     CastBar()
 end
@@ -2572,6 +2941,13 @@ for _, e in ipairs({ "UNIT_SPELLCAST_START", "UNIT_SPELLCAST_STOP", "UNIT_SPELLC
     "UNIT_HEAL_PREDICTION" }) do
     pcall(driver.RegisterUnitEvent or driver.RegisterEvent, driver, e, "player")
 end
+-- the focus frame's cast bar: at once when the focus starts or stops casting (any unit's casts are
+-- heard; the frame is drawn ten times a second anyway)
+for _, e in ipairs({ "UNIT_SPELLCAST_START", "UNIT_SPELLCAST_STOP", "UNIT_SPELLCAST_FAILED", "UNIT_SPELLCAST_INTERRUPTED",
+    "UNIT_SPELLCAST_CHANNEL_START", "UNIT_SPELLCAST_CHANNEL_STOP", "UNIT_SPELLCAST_DELAYED", "UNIT_SPELLCAST_CHANNEL_UPDATE" }) do
+    if driver.RegisterUnitEvent then pcall(driver.RegisterUnitEvent, driver, e, "player", "focus") end
+end
+pcall(driver.RegisterEvent, driver, "PLAYER_FOCUS_CHANGED")
 pcall(driver.RegisterEvent, driver, "PLAYER_REGEN_ENABLED")
 for _, e in ipairs({ "SPELLS_CHANGED", "UPDATE_SHAPESHIFT_FORM", "PLAYER_TALENT_UPDATE", "TRAIT_CONFIG_UPDATED" }) do
     pcall(driver.RegisterEvent, driver, e)
@@ -2662,6 +3038,7 @@ ns.Cooldowns = {
         print(("cooldown panes: %s; Blizzard's Cooldown Manager %s"):format((On() and "on" or "off") .. (ns.BerryMode() and " (Berry Mode)" or ""), state.blizzard))
         print(("  layouts built so far: %d (only when something changes)"):format(state.layouts or 0))
         print("  pet frame: " .. tostring(state.panes.pet or "-"))
+        print("  focus frame: " .. tostring(state.panes.focus or "-"))
         print(("  pet mood: GetPetHappiness says %s; the game's pet frame icon: %s; mood buff: %s; using: %s"):format(
             tostring(moodSeen.call or "-"), tostring(moodSeen.icon or "-"), tostring(moodSeen.buff or "-"),
             tostring(panes.pet and panes.pet.data and panes.pet.data.moodFrom or "nothing")))

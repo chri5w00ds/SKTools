@@ -27,7 +27,7 @@ local FONT = _G.STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF"
 ns.ClassSets = {
     list = {
         { key = "cat",    title = "Cat Form",  class = "DRUID",  role = "feral", parts = { "combo", "feral", "finisher", "feralR", "finisherR", "finisherC" } },
-        { key = "bear",   title = "Bear Form", class = "DRUID",  role = "feral", parts = { "combo", "feral", "finisher", "feralR", "finisherR", "finisherC" } },
+        { key = "bear",   title = "Bear Form", class = "DRUID",  role = "feral", parts = { "feral", "finisher", "feralR", "finisherR", "finisherC" } },
         -- tank ("feral-tank"), healer ("restoration") and Balance ("balance") sets go here later
         { key = "rogue",  title = "Rogue",     class = "ROGUE",  parts = { "combo" } },
         { key = "hunter", title = "Hunter",    class = "HUNTER", parts = { "crescent", "feral", "finisher", "feralR", "finisherR", "finisherC" } },
@@ -479,10 +479,10 @@ local function Build(panel)
     -- the Lightning Shield segments: two charges left in the sample
     tot.segs = {}
     for i = 1, 3 do tot.segs[i] = Tex(tot, "ARTWORK", ns.MEDIA .. (i == 1 and "ShieldSegOff" or "ShieldSeg")) end
-    -- hunter range sections: Melee, Dead zone, Shoot (lit, as in the preview), Far
+    -- hunter range pips: Melee, Dead, Shoot (lit, as in the preview)
     local cres = Part("crescent")
     cres.secs = {}
-    for i, label in ipairs({ "Melee", "Dead zone", "Shoot", "Far" }) do
+    for i, label in ipairs({ "Melee", "Dead", "Shoot" }) do
         local t = { edge = Tex(cres, "BACKGROUND"), frame = Tex(cres, "BORDER"), bg = Tex(cres, "ARTWORK"), text = Label(cres, 8, "CENTER") }
         t.text:SetText(label)
         cres.secs[i] = t
@@ -725,7 +725,7 @@ local function Build(panel)
         end
         if has.crescent then
             local sh = z.height or 11
-            local At = Row(cres, 4, sh)
+            local At = Row(cres, #cres.secs, sh)
             for i, t in ipairs(cres.secs) do
                 local x, sw = At(i)
                 local function Put(r, ww, hh) r:ClearAllPoints(); r:SetSize(ww, hh); r:SetPoint("CENTER", cres, "CENTER", x, 0) end
@@ -929,6 +929,14 @@ local function Build(panel)
             .. "Berry Mode keeps its own on / off for this (off until you turn it on)."
     end
     ColorKey(s, "Bracket colour", "range30Color", -236)
+    do -- the melee marks (Berry Mode keeps its own)
+        local c = s:Add(W.Check(s, "Melee range marks", function() return ns.Plates.MeleeOn() end,
+            function(v) ns.Plates.SetMeleeOn(v); PlatesChanged() end, CW), C3, -262)
+        c.tooltip = "A short red mark in the middle of each side of an enemy's level box while you are in melee "
+            .. "range of it, between the 30-yard brackets. For classes that fight in melee (Warrior, Rogue, Hunter, "
+            .. "Druid, Paladin, Shaman). Berry Mode keeps its own on / off for this (off until you turn it on)."
+    end
+    ColorKey(s, "Melee mark colour", "meleeMarkColor", -286)
 
     s = Sub("cast")
     Check(s, "Show cast bars", "cast", -38)

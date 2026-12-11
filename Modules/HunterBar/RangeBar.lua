@@ -822,6 +822,22 @@ ns.RangeBar = {
     -- "UNKNOWN") plus the distance bracket, who it applies to, and whether
     -- the unit is something you could shoot at all
     Zone = function(unit) return GetRangeInfo(unit) end,
+    -- in melee range of this unit (any class that fights in melee): true / false / nil = can't tell.
+    -- A Hunter's target goes through the full zone check (the bar and the marks agree); any other
+    -- unit asks the melee abilities you know, skipping any caught answering at every distance.
+    InMelee = function(unit)
+        if not unit then return nil end
+        if IsHunter() and UnitIsUnit and UnitIsUnit(unit, "target") then
+            local ok, z = pcall(GetRangeInfo, "target")
+            if ok and z and z ~= "UNKNOWN" then return z == "MELEE" end
+        end
+        return (MeleeResult(unit))
+    end,
+    MeleeChecks = function()
+        local out = {}
+        for i = 1, #meleeNames do out[#out + 1] = meleeNames[i] .. (meleeBad[meleeNames[i]] and " (ignored)" or "") end
+        return out
+    end,
     Eligible = function() return IsHunter() and HasRangedWeapon() end,
     HasBow = function() return IsHunter() and HasBow() end,
     ShouldShow = function(unit) return ShouldShowFor(unit) end,

@@ -266,6 +266,38 @@ local function BuildPet(panel)
     S("Debuff icon size", "debuff", 12, 48, 20, RX, -244)
 end
 
+-- the focus frame page
+local function BuildFocus(panel)
+    local L, RX, CW = 24, 400, 330
+    local function P() local d = DB(); d.focus = d.focus or {}; return d.focus end
+    local on = panel:Add(W.Check(panel, "",
+        function() local berry = ns.BerryMode and ns.BerryMode(); return berry and P().showBerry == true or (not berry and P().show ~= false) end,
+        function(v) if ns.BerryMode and ns.BerryMode() then P().showBerry = v and true or false else P().show = v and true or false end; Refresh() end, 22), L, -5)
+    on.tooltip = "Your focus in the pet frame's style: its name, health (its level at the left end) and power; a cast "
+        .. "bar under them while it casts (yellow, deep orange when aimed at you, as on the nameplates); your debuffs "
+        .. "on it above and the buffs it cast on itself below. A buff that makes it immune or turns your damage away "
+        .. "gets a gold border and a gold shield. Berry Mode keeps its own on / off for this (off until you turn it on)."
+    W.Header(panel, "Focus frame", L + 24, -8, CW - 24)
+    W.Note(panel, "Free-standing: move it with the bee button's unlock, like the other panes. Set a focus with /focus "
+        .. "(or the unit menu).", L, -32, 700)
+    local hb = panel:Add(W.Check(panel, "Hide the game's focus frame meanwhile",
+        function() return P().hideBlizzard ~= false end,
+        function(v) P().hideBlizzard = v and true or false; Refresh() end, CW), L, -72)
+    hb.tooltip = "Made see-through and not taking the mouse while ours shows (the mouse is changed out of fights only)."
+    W.Header(panel, "Size", L, -110, 700)
+    local function S(label, key, lo, hi, def, x, y)
+        panel:Add(W.Slider(panel, label, lo, hi, 1,
+            function() return P()[key] or def end,
+            function(v) P()[key] = v; Refresh() end, W.px, CW), x, y)
+    end
+    S("Width", "width", 80, 400, 160, L, -136)
+    S("Health height", "health", 6, 40, 16, RX, -136)
+    S("Power height", "power", 2, 30, 8, L, -190)
+    S("Cast bar height", "cast", 8, 30, 14, RX, -190)
+    S("Debuff icon size", "debuff", 12, 48, 20, L, -244)
+    S("Buff icon size", "buff", 12, 48, 20, RX, -244)
+end
+
 -- pages on a tab: a row of buttons along the top, one page showing at a time
 local function Pages(panel, list)
     local pages, buttons = {}, {}
@@ -315,6 +347,7 @@ local function BuildResourceTab(panel)
         { key = "bars", title = "Resource bars", build = BuildResBars },
         { key = "look", title = "Colours and shading", build = BuildResLook },
         { key = "pet", title = "Pet frame", build = BuildPet },
+        { key = "focus", title = "Focus frame", build = BuildFocus },
     })
 end
 

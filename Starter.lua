@@ -103,7 +103,6 @@ ns.STARTER = {
             enabled = true,
             faerieColor = { 1, 0.35, 0.75 },
             glow = 1,
-            growlColor = { 1, 1, 1 },
             radius = 0,
             size = 10,
             tight = true,

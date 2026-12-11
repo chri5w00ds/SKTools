@@ -112,7 +112,7 @@ local function BuildSubs(panel, C3, CW)
     cres:Add(W.Slider(cres, "Height", 6, 20, 1,
         function() return Z().height or 11 end,
         function(v) Z().height = v; CresChanged() end, W.px, CW), C3, -66).tooltip =
-        "The four sections sit in a row over the top edge of the bar, centred, a little narrower than the bar."
+        "The three pips (Melee, Dead, Shoot) sit in a row over the top edge of the bar, centred, as wide as the combo points."
 
     -- the lit section's colour in each zone
     for i, entry in ipairs(ns.CRESCENT_COLOR_KEYS) do
@@ -129,14 +129,10 @@ local function BuildSubs(panel, C3, CW)
             end), C3 + ((i - 1) % 2) * 112, -112 - math.floor((i - 1) / 2) * 24)
     end
 
-    local shapes = cres:Add(W.Check(cres, "Pulse in melee",
-        function() return Z().shapes ~= false end,
-        function(v) Z().shapes = v; CresChanged() end, 108), C3, -164)
-    shapes.tooltip = "Melee range: the red section pulses. Off: steady."
     local glowChk = cres:Add(W.Check(cres, "Glow",
         function() return Z().glow ~= false end,
-        function(v) Z().glow = v; CresChanged() end, 108), C3 + 112, -164)
-    glowChk.tooltip = "A soft glow round the lit section in melee and shoot range."
+        function(v) Z().glow = v; CresChanged() end, 108), C3, -164)
+    glowChk.tooltip = "A soft glow round the lit section."
     local rimChk = cres:Add(W.Check(cres, "Silver frame",
         function() return Z().border ~= false end,
         function(v) Z().border = v; CresChanged() end, 108), C3, -188)

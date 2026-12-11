@@ -3,17 +3,16 @@
 
   (This file used to draw the range crescent; the sections replace it.)
 
-  Four sections in a row over the top edge of your target's health bar,
-  centred, together a little narrower than the bar - where the combo points
-  sit for Rogues and Druids:
+  Three pips in a row over the top edge of your target's health bar,
+  centred, spanning what the five combo points span for Rogues and Druids:
 
-      Melee   Dead zone   Shoot   Far
+      Melee   Dead   Shoot
 
-  The zone you are in lights up with its name on it: red in melee range (and
-  it pulses), green in shoot range, grey in the dead zone and out of range.
-  The others stay dark with their names dimmed, so the zone reads by where
-  it is and what it says, not by colour alone. Each section has a silver
-  frame and a dark outline, like the combo points.
+  The zone you are in lights up with its name on it: red in melee range,
+  yellow in the dead zone, green in shoot range. Out of range none is lit:
+  all three black, like empty combo points. The others stay black with their
+  names dimmed, so the zone reads by where it is and what it says, not by
+  colour alone. Each pip has the combo points' silver frame and dark outline.
 
   Only for a Hunter with a bow, gun or crossbow, while there is an
   attackable target. The zone comes from the range detection in
@@ -39,29 +38,25 @@ local SHARE, GAP = 0.86, 3          -- this much of the bar's width; sections th
 ns.CRESCENT_DEFAULTS = {
     enabled = true,
     height  = 11,        -- the sections' height in pixels
-    shapes  = true,      -- pulse in melee range
     border  = true,      -- silver frame round each section
     glow    = true,      -- soft glow round the lit section
     edge    = 1.0,       -- dark outline round each section, for bright ground; 0 = off
     smoke   = 0.75,      -- a soft dark smoke behind the row; 0 = off
     colors  = {
         melee = { 0.92, 0.14, 0.12 },
+        dead  = { 1.00, 0.82, 0.18 },
         shoot = { 0.20, 0.85, 0.30 },
-        dead  = { 0.45, 0.45, 0.47 },
-        far   = { 0.45, 0.45, 0.47 },
     },
 }
 local SECTIONS = {
     { zone = "MELEE", key = "melee", label = "Melee" },
-    { zone = "DEAD",  key = "dead",  label = "Dead zone" },
+    { zone = "DEAD",  key = "dead",  label = "Dead" },
     { zone = "SHOOT", key = "shoot", label = "Shoot" },
-    { zone = "FAR",   key = "far",   label = "Far" },
 }
 ns.CRESCENT_COLOR_KEYS = {
-    { "shoot", "Shoot range" },
     { "melee", "Melee range" },
     { "dead",  "Dead zone" },
-    { "far",   "Out of range" },
+    { "shoot", "Shoot range" },
 }
 
 local function DeepFill(dst, src)
@@ -104,12 +99,13 @@ local function NewSmoke(owner, layer)
 end
 
 local db
-local holder, parts, pulse
+local holder, parts
 local previewing = false
 local cachePlate, cacheAnchor, cacheHow, cacheAge = nil, nil, nil, 0
 local eligible, eligibleAge = false, -100
 local state = "not run yet"       -- for /skt range crescent debug
 local placedKey
+local paintedZone              -- what was last painted (painted again when it or the settings change)
 
 local function Build()
     holder = CreateFrame("Frame", "SKToolsRangeSections", UIParent)
@@ -132,8 +128,6 @@ local function Build()
         p.text:SetText(sec.label)
         parts[i] = p
     end
-    -- the melee section pulses (its fill and glow)
-    pulse = { t = 0 }
 end
 
 -- the sections laid out along a bar `w` wide
@@ -142,12 +136,20 @@ local function Place(w)
     local total = math.max(80, w * SHARE)
     local sw = (total - (#SECTIONS - 1) * GAP) / #SECTIONS
     holder.smoke:Place(total + h * 4, h * 4.5, db.smoke or 0.75)
+    -- the boxes on whole screen pixels (see ns.PixelGrid): their thin frames held steady as the plate moves
+    local g = ns.PixelGrid and ns.PixelGrid(holder) or { px = 1, Size = function(v) return v end, At = function(v) return v end,
+        Box = function(t, o, cx, w, h) t:ClearAllPoints(); t:SetSize(w, h); t:SetPoint("CENTER", o, "CENTER", cx, 0) end }
+    local line = math.max(1, math.floor(1 / g.px + 0.5)) * g.px       -- the frame and the outline: whole pixels
+    -- spaced so the dark outlines never touch: a clear gap of two pixels or more between sections
+    local n = #parts
+    local clear = math.max(2 * g.px, g.At(GAP - 4 * line))
+    local bw, bh = g.Size((total - (n - 1) * clear) / n - 4 * line), g.Size(h)
+    local pitch = bw + 4 * line + clear
+    local x0 = g.At(-(n - 1) * pitch / 2)
     for i, p in ipairs(parts) do
-        local x = -total / 2 + sw / 2 + (i - 1) * (sw + GAP)
-        local function Put(t, ww, hh)
-            t:ClearAllPoints(); t:SetSize(ww, hh); t:SetPoint("CENTER", holder, "CENTER", x, 0)
-        end
-        Put(p.edge, sw + 4, h + 4); Put(p.frame, sw + 2, h + 2); Put(p.bg, sw, h); Put(p.fill, sw, h)
+        local x = x0 + (i - 1) * pitch
+        local function Put(t, ww, hh) g.Box(t, holder, x, ww, hh) end
+        Put(p.edge, bw + 4 * line, bh + 4 * line); Put(p.frame, bw + 2 * line, bh + 2 * line); Put(p.bg, bw, bh); Put(p.fill, bw, bh)
         Put(p.glow, sw + h * 2, h * 2.8)
         p.text:ClearAllPoints(); p.text:SetPoint("CENTER", holder, "CENTER", x, 0)
         p.text:SetFont(STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF", math.max(7, math.floor(h * 0.72 + 0.5)), "OUTLINE")
@@ -169,19 +171,14 @@ local function Paint(zone)
         Grad(p.fill, c, 1.25, 0.55)
         p.fill:SetShown(lit)
         p.glow:SetVertexColor(c[1], c[2], c[3], 0.5)
-        p.glow:SetShown(lit and db.glow ~= false and (p.sec.key == "melee" or p.sec.key == "shoot"))
+        p.glow:SetShown(lit and db.glow ~= false)
         p.text:SetTextColor(lit and 1 or 0.55, lit and 1 or 0.55, lit and 1 or 0.55, 1)
-    end
-    -- the pulse runs on its own beat (see the driver); steady otherwise
-    pulse.on = db.shapes ~= false and zone == "MELEE"
-    if not pulse.on then
-        for _, p in ipairs(parts) do p.fill:SetAlpha(1); p.glow:SetAlpha(1) end
     end
 end
 
 local function Hide(why)
     state = why
-    pulse.on = false
+    paintedZone = nil
     if holder:IsShown() then holder:Hide() end
 end
 
@@ -227,7 +224,13 @@ local function Update()
     local ours = cacheHow == "sktools"
     local level = ((ours and cacheAnchor:GetFrameLevel()) or plate:GetFrameLevel() or 1) + 30
     local strata = (ours and cacheAnchor:GetFrameStrata()) or plate:GetFrameStrata() or "MEDIUM"
-    local key = table.concat({ tostring(cacheAnchor), tostring(plate), w, db.height or 11, level, strata, db.smoke or 0.75 }, "|")
+    -- laid out again only when the bar or the settings change; the level is kept on its own (the game
+    -- re-sorts plates as they move across the screen, and laying out again then made the bar flicker)
+    local px = ns.PixelOf and ns.PixelOf(cacheAnchor) or 1
+    local key = table.concat({ tostring(cacheAnchor), tostring(plate), math.floor(w + 0.5), db.height or 11, db.smoke or 0.75,
+        ("%.4f"):format(px) }, "|")
+    if holder:GetFrameStrata() ~= strata then holder:SetFrameStrata(strata) end
+    if holder:GetFrameLevel() ~= level then holder:SetFrameLevel(level) end
     if key ~= placedKey then
         placedKey = key
         holder:SetParent(cacheHow == "sktools" and cacheAnchor or plate)
@@ -235,10 +238,19 @@ local function Update()
         holder:SetFrameLevel(level)
         holder:ClearAllPoints()
         -- 30% of the sections' height over the bar, the rest above it
-        holder:SetPoint("CENTER", cacheAnchor, "TOP", 0, (db.height or 11) * (0.5 - (ns.CLASSBAR_OVER or 0.3)))
+        local up = (db.height or 11) * (0.5 - (ns.CLASSBAR_OVER or 0.3))
+        holder:SetPoint("CENTER", cacheAnchor, "TOP", 0, math.floor(up / px + 0.5) * px)
         Place(w)
     end
-    Paint(zone)
+    -- painted again only when the zone or a look setting changes (not twenty times a second)
+    local cl = db.colors or {}
+    local function C(k) local c = cl[k]; return c and (c[1] .. "," .. c[2] .. "," .. c[3]) or "" end
+    local look = table.concat({ tostring(zone), tostring(db.edge), tostring(db.border), tostring(db.glow),
+        C("melee"), C("dead"), C("shoot") }, "|")
+    if look ~= paintedZone then
+        paintedZone = look
+        Paint(zone)
+    end
     holder:Show()
     state = "showing " .. tostring(zone) .. " on " .. tostring(cacheHow)
 end
@@ -246,12 +258,11 @@ end
 local driver = CreateFrame("Frame")
 local acc = 0
 driver:SetScript("OnUpdate", function(_, elapsed)
-    -- the melee pulse: fill and glow fade to a third and back, 0.8 s a beat
-    if pulse and pulse.on then
-        pulse.t = pulse.t + elapsed
-        local a = 0.35 + 0.65 * (0.5 + 0.5 * math.cos(pulse.t * math.pi / 0.4))
-        local p = parts[1]
-        p.fill:SetAlpha(a); p.glow:SetAlpha(a)
+    -- every frame: kept above the bar while the plate moves in the game's order
+    if holder and holder:IsShown() and cacheAnchor then
+        local lv = ((cacheHow == "sktools" and cacheAnchor:GetFrameLevel())
+            or (cachePlate and cachePlate:GetFrameLevel()) or 1) + 30
+        if holder:GetFrameLevel() ~= lv then holder:SetFrameLevel(lv) end
     end
     acc = acc + elapsed
     if acc < 0.05 then return end       -- the same pace the range bar ran at
@@ -269,13 +280,22 @@ driver:SetScript("OnEvent", function(_, event)
         local root = ns.InitDB().range
         root.crescent = root.crescent or {}
         -- the crescent's own settings are no use to the sections
-        for _, k in ipairs({ "size", "x", "y", "dome", "moveCC" }) do root.crescent[k] = nil end
+        for _, k in ipairs({ "size", "x", "y", "dome", "moveCC", "shapes" }) do root.crescent[k] = nil end
+        -- 3.35.18: three pips (Melee red, Dead yellow, Shoot green). A Dead left at an old default
+        -- (the grey of 3.35.13 and before, or the red of 3.35.14) takes the new yellow.
+        local cl = root.crescent.colors
+        if type(cl) == "table" then
+            local d = cl.dead
+            local function Is(c, r, g) return type(c) == "table" and math.abs((c[1] or 0) - r) < 0.01 and math.abs((c[2] or 0) - g) < 0.01 end
+            if Is(d, 0.45, 0.45) or Is(d, 0.92, 0.14) then cl.dead = nil end
+            cl.far = nil
+        end
         DeepFill(root.crescent, ns.CRESCENT_DEFAULTS)
         db = root.crescent
         Build()
         driver:Show()
     end
-    cachePlate, placedKey = nil, nil
+    cachePlate, placedKey, paintedZone = nil, nil, nil
     eligibleAge = -100
     Update()
 end)
@@ -294,6 +314,8 @@ function ns.ClassBarReach()
     if class == "ROGUE" or class == "DRUID" then
         local k = ns.Combo and ns.Combo.Settings and ns.Combo.Settings()
         if not (k and k.enabled) then return 0 end
+        -- a Druid only in Cat Form (no pips in any other form)
+        if class == "DRUID" and ns.Combo.Mode and ns.Combo.Mode() ~= "combo" then return 0 end
         local _, _, ph = ns.Combo.Row(k.size)
         return ph * (1 - ns.CLASSBAR_OVER) + 2
     end
@@ -303,17 +325,17 @@ end
 ns.Crescent = {
     ReleaseCC = function() end,     -- (the crescent moved Blizzard's CC icon; the sections leave it be)
     Settings = function() return db end,
-    Refresh = function() placedKey = nil; Update(); if ns.Plates and ns.Plates.Refresh then ns.Plates.Refresh() end end,
+    Refresh = function() placedKey, paintedZone = nil, nil; Update(); if ns.Plates and ns.Plates.Refresh then ns.Plates.Refresh() end end,
     Reset = function()
         local root = ns.InitDB().range
         root.crescent = {}
         DeepFill(root.crescent, ns.CRESCENT_DEFAULTS)
         db = root.crescent
-        placedKey = nil
+        placedKey, paintedZone = nil, nil
         Update()
     end,
     -- show it on the target while the settings are open, on any class (shoot range lit)
-    Preview = function(on) previewing = on and true or false; Update() end,
+    Preview = function(on) previewing = on and true or false; paintedZone = nil; Update() end,
     Sections = function() return parts end,
     Share = SHARE, Gap = GAP,
     Debug = function(print)

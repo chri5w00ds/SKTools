@@ -27,7 +27,6 @@ ns.COMBO_DEFAULTS = {
     y       = 0,
     glow    = 1.0,       -- glow strength, 0 = off
     combatOnly = true,   -- the dots appear when combat starts, and go when it ends
-    growlColor  = { 1.0, 1.0, 1.0 },     -- Bear Form: the small dots that count Growl's last three seconds
     bgAlpha = 0.65,      -- dark background inside each frame
     smoke   = 0.75,      -- on our plates: a soft dark smoke behind the row, so red pips read on a red bar; 0 = off
     edge    = 1.0,       -- dark outline round each dot, so it stands out on bright ground; 0 = off
@@ -114,8 +113,8 @@ local function DeepFill(dst, src)
     end
 end
 
--- what the arc shows: "combo" (Rogue; Druid in Cat Form), "growl" (Druid in Bear Form: the dots
--- count Growl's cooldown down and all five are lit while it is ready), or nil
+-- what the pips show: "combo" (Rogue; Druid in Cat Form), or nil (nothing in any other form: the
+-- points a Druid built in Cat Form are not shown in Bear Form or caster form)
 local function Mode()
     local _, class = UnitClass("player")
     class = Plain(class)
@@ -125,55 +124,10 @@ local function Mode()
     local ok, id = pcall(_G.GetShapeshiftFormID)
     id = ok and Plain(id) or nil
     if id == 1 then return "combo" end
-    if id == 5 or id == 8 then return "growl" end
     return nil
 end
 local function Eligible() return Mode() ~= nil end
 local mode = "combo"
-
--- Growl: the rank you know, looked up by name now and then
-local growlId, growlAt
-local function GrowlId()
-    if growlAt and GetTime() - growlAt < 5 then return growlId end
-    growlAt, growlId = GetTime(), nil
-    if C_Spell and C_Spell.GetSpellInfo then
-        local ok, info = pcall(C_Spell.GetSpellInfo, "Growl")
-        local id = ok and type(info) == "table" and Plain(info.spellID) or nil
-        if type(id) == "number" then growlId = id end
-    end
-    return growlId or 6795
-end
-
--- Growl's cooldown is 8 s. Time left -> red dots lit: all five while it is ready (nothing left),
--- then the top one goes at 7 s left, the next at 6, 5, 4 and the last at 3; during the last
--- three seconds none is red. Time left -> small white dots on the inner three: three at 3 s
--- left, two at 2, one at 1, none when ready. Step curves the game evaluates itself, so they
--- work while the time is hidden.
-local STEP = 0.001
-local litCurve, whiteCurve
-local function Curves()
-    if litCurve ~= nil then return litCurve or nil, whiteCurve or nil end
-    litCurve, whiteCurve = false, false
-    if C_CurveUtil and C_CurveUtil.CreateCurve then
-        local function make(points)
-            local ok, c = pcall(C_CurveUtil.CreateCurve)
-            if not (ok and c) then return nil end
-            local E = _G.Enum
-            if E and E.LuaCurveType and E.LuaCurveType.Step and c.SetType then pcall(c.SetType, c, E.LuaCurveType.Step) end
-            for _, p in ipairs(points) do pcall(c.AddPoint, c, p[1], p[2]) end
-            return c
-        end
-        litCurve = make({ { 0, MAX }, { STEP, 0 }, { 3 + STEP, 1 }, { 4 + STEP, 2 }, { 5 + STEP, 3 }, { 6 + STEP, 4 }, { 7 + STEP, 5 }, { 3600, 5 } }) or false
-        whiteCurve = make({ { 0, 0 }, { STEP, 1 }, { 1 + STEP, 2 }, { 2 + STEP, 3 }, { 3 + STEP, 0 }, { 3600, 0 } }) or false
-    end
-    return litCurve or nil, whiteCurve or nil
-end
--- the same two counts from a plain number of seconds left
-local function GrowlCounts(remaining)
-    if remaining <= 0 then return MAX, 0 end
-    if remaining <= 3 then return 0, math.ceil(remaining) end
-    return math.min(MAX, math.ceil(remaining - 3)), 0
-end
 
 -- your combo points, possibly as a hidden value; nil if the game won't say
 local function RawPoints()
@@ -318,50 +272,11 @@ local function Build()
         d.bg   = Layer(dotHost, "ComboBG",   base + 2, 0, 1)
         d.fill = Layer(dotHost, "ComboFill", base + 3, i - 1, i)
         d.ring = Layer(dotHost, "ComboRing", base + 4, 0, 1)
-        -- Bear Form: a small white dot on the inner three (2, 3, 4) counts the last three seconds;
-        -- dot 2 lights from one, dot 3 from two, dot 4 from three
-        if i >= 2 and i <= MAX - 1 then d.white = Layer(dotHost, "ComboFill", base + 5, i - 2, i - 1) end
         dots[i] = d
     end
 end
 
--- Bear Form: the dots count Growl's cooldown down (see Curves)
 local SetPoints     -- defined below
-local function Growl()
-    local id = GrowlId()
-    local remaining
-    if id and C_Spell and C_Spell.GetSpellCooldown then
-        local ok, info = pcall(C_Spell.GetSpellCooldown, id)
-        if ok and type(info) == "table" then
-            local s, d = Plain(info.startTime), Plain(info.duration)
-            if type(s) == "number" and type(d) == "number" then
-                remaining = (d > 1.5) and math.max(0, s + d - GetTime()) or 0    -- the global cooldown is not Growl's
-            end
-        end
-    end
-    if remaining ~= nil then
-        -- readable numbers (out of combat, or an older client)
-        local lit, white = GrowlCounts(remaining)
-        SetPoints(lit, white)
-        return remaining <= 0 and "ready" or ("%.1f s left"):format(remaining)
-    end
-    -- hidden numbers: the game's own timer drives both counts
-    if id and C_Spell and C_Spell.GetSpellCooldownDuration then
-        local ok, dur = pcall(C_Spell.GetSpellCooldownDuration, id)
-        if ok and dur and dur.EvaluateRemainingDuration then
-            local lc, wc = Curves()
-            if lc and wc then
-                local done = pcall(function() SetPoints(dur:EvaluateRemainingDuration(lc), dur:EvaluateRemainingDuration(wc)) end)
-                if done then return "hidden by the game: its own timer drives the dots" end
-            end
-        end
-    end
-    SetPoints(MAX, 0)
-    return "no cooldown information: shown as ready"
-end
-
-local growlInfo = "-"
-
 
 -- Tight cluster. The middle dot keeps the wide arc's spot; dot i is k = 3 - i steps from it
 -- (top dot first). Each step turns TIGHT_GAP + dot size worth of arc along a curve of
@@ -389,35 +304,65 @@ end
 
 -- the row: textures, layers and places for the pips over the bar's top edge
 local ARC_TEX = { edge = "ComboBG", glow = "ComboGlow", bg = "ComboBG", fill = "ComboFill", ring = "ComboRing", white = "ComboFill" }
-local function Textures(row)
-    -- from the holder's level as it is now (it is moved above the bar after it was built: layers set
-    -- from its first level stayed under the bar)
+local stampedRow                -- the layer order last stamped (row or arc)
+-- the pips' frame levels from the holder's level as it is now (it is moved above the bar after it
+-- was built: layers set from its first level stayed under the bar). Levels only: cheap enough to run
+-- whenever the plate's level moves (the game re-sorts plates as they move across the screen).
+local function Levels(row)
     local b = holder:GetFrameLevel()
     dotHost:SetFrameLevel(b + 1)
     local lv = row and { glow = 1, edge = 2, ring = 3, bg = 4, fill = 5, white = 6 }
         or { glow = 1, edge = 2, bg = 2, fill = 3, ring = 4, white = 5 }
     for i = 1, MAX do
+        for name, layer in pairs(dots[i]) do layer:SetFrameLevel(b + lv[name]) end
+    end
+    stampedRow = row
+end
+local function Textures(row)
+    for i = 1, MAX do
         for name, layer in pairs(dots[i]) do
             if name ~= "glow" then layer:SetStatusBarTexture(row and SOLID or (MEDIA .. ARC_TEX[name])) end
-            layer:SetFrameLevel(b + lv[name])
         end
+    end
+    Levels(row)
+end
+-- the plate moved in the game's order: the holder (and the pips with it) back above the bar, at once
+local function KeepLevel()
+    if not (holder and holder:IsShown() and cacheAnchor) then return end
+    local ours = cacheHow == "sktools"
+    local plate = cachePlate
+    local level = ((ours and cacheAnchor.GetFrameLevel and cacheAnchor:GetFrameLevel())
+        or (type(plate) == "table" and plate.GetFrameLevel and plate:GetFrameLevel()) or 1) + 30
+    local strata = (ours and cacheAnchor.GetFrameStrata and cacheAnchor:GetFrameStrata())
+        or (type(plate) == "table" and plate.GetFrameStrata and plate:GetFrameStrata()) or "MEDIUM"
+    if holder:GetFrameStrata() ~= strata then holder:SetFrameStrata(strata) end
+    if holder:GetFrameLevel() ~= level then
+        holder:SetFrameLevel(level)
+        Levels(stampedRow)
     end
 end
 local function RowStyle()
     local c = db.color
-    local wc = db.growlColor or { 1, 1, 1 }
     local total = math.max(60, rowWidth * ROW_SHARE)
     local pw = (total - (MAX - 1) * ROW_GAP) / MAX
     local ph = math.max(4, math.floor((db.size or 10) * ROW_K + 0.5))
     -- a soft dark smoke behind the whole row, reaching a little past it on every side
     holder.smoke:Place(total + ph * 4, ph * 4.5, db.smoke or 0.75)
+    -- the pips on whole screen pixels (see ns.PixelGrid): their thin frames held steady as the plate moves
+    local g = ns.PixelGrid and ns.PixelGrid(holder) or { px = 1, Size = function(v) return v end, At = function(v) return v end,
+        Box = function(t, o, cx, w, h) t:ClearAllPoints(); t:SetSize(w, h); t:SetPoint("CENTER", o, "CENTER", cx, 0) end }
+    local line = math.max(1, math.floor(1 / g.px + 0.5)) * g.px
+    -- each pip's dark outline reaches two lines past it: the pips are spaced so the outlines never
+    -- touch (they ran together into one black bar), with a clear gap of two pixels or more between
+    local clear = math.max(2 * g.px, g.At(ROW_GAP - 4 * line))
+    local bw, bh = g.Size((total - (MAX - 1) * clear) / MAX - 4 * line), g.Size(ph)
+    local pitch = bw + 4 * line + clear
+    local x0 = g.At(-(MAX - 1) * pitch / 2)
     for i = 1, MAX do
         local d = dots[i]
-        local x = -total / 2 + pw / 2 + (i - 1) * (pw + ROW_GAP)
-        local function Put(layer, w, h)
-            layer:ClearAllPoints(); layer:SetSize(w, h); layer:SetPoint("CENTER", holder, "CENTER", x, 0)
-        end
-        Put(d.edge, pw + 4, ph + 4); Put(d.ring, pw + 2, ph + 2); Put(d.bg, pw, ph); Put(d.fill, pw, ph)
+        local x = x0 + (i - 1) * pitch
+        local function Put(layer, w, h) g.Box(layer, holder, x, w, h) end
+        Put(d.edge, bw + 4 * line, bh + 4 * line); Put(d.ring, bw + 2 * line, bh + 2 * line); Put(d.bg, bw, bh); Put(d.fill, bw, bh)
         Put(d.glow, pw + ph * 1.6, ph * GLOW_SCALE)
         -- more contrast: a solid black outline, a bright silver frame shaded light at the top and darker
         -- at the bottom, and the red lit at the top and deep at the bottom (a little rounded look)
@@ -431,10 +376,6 @@ local function RowStyle()
         Grad(d.fill:GetStatusBarTexture(), c, 1.25, 0.55)
         d.glow:SetStatusBarColor(c[1], c[2], c[3], db.glow)
         d.glow:SetShown(db.glow > 0)
-        if d.white then
-            Put(d.white, math.max(3, pw * 0.4), math.max(2, ph - 3))
-            d.white:SetStatusBarColor(wc[1], wc[2], wc[3], 1)
-        end
     end
 end
 
@@ -444,7 +385,6 @@ local function Style()
     if not rowMode then holder.smoke:Hide() end
     if rowMode then return RowStyle() end
     local s, c = db.size, db.color
-    local wc = db.growlColor or { 1, 1, 1 }
     local rx, ry = BASE_RX + db.radius, BASE_RY + db.radius
     local px, py = ClusterPositions(s)
     for i = 1, MAX do
@@ -477,22 +417,13 @@ local function Style()
         d.ring:SetStatusBarColor(1, 1, 1, 1)
         d.glow:SetStatusBarColor(c[1], c[2], c[3], db.glow)
         if db.glow <= 0 then d.glow:Hide() else d.glow:Show() end
-        if d.white then
-            -- the small countdown dot: half the dot, centred in it
-            local w = math.max(3, math.floor(s * 0.5 + 0.5))
-            d.white:SetSize(w, w)
-            d.white:ClearAllPoints()
-            d.white:SetPoint("CENTER", holder, "CENTER", x, y)
-            d.white:SetStatusBarColor(wc[1], wc[2], wc[3], 1)
-        end
     end
 end
 
--- v: red dots lit (may be a hidden value); white: small dots lit on the inner three (nil = none)
-SetPoints = function(v, white)
+-- v: red dots lit (may be a hidden value)
+SetPoints = function(v)
     for i = 1, MAX do
         local d = dots[i]
-        if d.white then pcall(d.white.SetValue, d.white, white or 0) end
         -- the empty frame (dark middle and ring) of all five dots is always drawn, so the row
         -- is there from the moment combat starts; only the fill and glow follow your points
         pcall(d.bg.SetValue, d.bg, MAX)
@@ -545,9 +476,10 @@ local function Update()
     -- moves about, and the bar's frames do not follow it), in the bar's own strata
     local level = (how == "sktools" and anchor.GetFrameLevel and anchor:GetFrameLevel() or plate:GetFrameLevel() or 1) + 30
     local strata = (how == "sktools" and anchor.GetFrameStrata and anchor:GetFrameStrata()) or plate:GetFrameStrata() or "MEDIUM"
-    local key = table.concat({ tostring(anchor), how, tostring(plate), strata, level,
+    local px = ns.PixelOf and ns.PixelOf(anchor) or 1
+    local key = table.concat({ tostring(anchor), how, tostring(plate), ("%.4f"):format(px),
         db.x, db.y, LE, db.size, db.radius, boxW, boxH, styleGen, tostring(rowMode), rowWidth, tostring(mode), tostring(previewing),
-        tostring(db.tight), tostring(db.bgAlpha), tostring(db.edge), tostring(db.glow), Rgb(db.color), Rgb(db.growlColor) }, "|")
+        tostring(db.tight), tostring(db.bgAlpha), tostring(db.edge), tostring(db.glow), Rgb(db.color) }, "|")
     if key ~= placedKey then
         placedKey = key
         holder:SetParent(how == "sktools" and anchor or plate)
@@ -558,7 +490,7 @@ local function Update()
             -- our plate: a row over the bar's top edge, centred (scaled with the bar); 30% of the
             -- row's height over the bar, the rest above it
             local ph = math.max(4, math.floor((db.size or 10) * ROW_K + 0.5))
-            holder:SetPoint("CENTER", anchor, "TOP", 0, ph * (0.5 - (ns.CLASSBAR_OVER or 0.3)))
+            holder:SetPoint("CENTER", anchor, "TOP", 0, math.floor(ph * (0.5 - (ns.CLASSBAR_OVER or 0.3)) / px + 0.5) * px)
         elseif how == "health bar" then
             -- no level found: sit just past the bar's right end
             holder:SetPoint("CENTER", anchor, "RIGHT", 16 + db.x, db.y)
@@ -568,16 +500,6 @@ local function Update()
         Style()
     end
 
-    if mode == "growl" then
-        if previewing then
-            SetPoints(2, 2)                  -- a mid-countdown look on the sample
-            growlInfo = "preview"
-        else
-            growlInfo = Growl()
-        end
-        holder:Show()
-        return
-    end
     if previewing then
         SetPoints(3)
     else
@@ -595,6 +517,7 @@ end
 local driver = CreateFrame("Frame")
 local acc = 0
 driver:SetScript("OnUpdate", function(_, elapsed)
+    KeepLevel()                                     -- every frame: the plate's level moves as it moves
     acc = acc + elapsed
     if acc >= 0.1 then acc = 0; Update() end      -- cheap safety net
 end)
@@ -667,7 +590,6 @@ ns.Combo = {
     Dots = function() return dots end,
     -- the row on our plates: its width share, gap, and a pip's height for a "Dot size"
     Row = function(size) return ROW_SHARE, ROW_GAP, math.max(4, math.floor((size or (db and db.size) or 10) * ROW_K + 0.5)) end,
-    ResetCurves = function() litCurve, whiteCurve = nil, nil end,
     Mode = Mode,
     Debug = function(print)
         local v, src = RawPoints()
@@ -677,9 +599,6 @@ ns.Combo = {
         print(("combo: enabled=%s, mode=%s, points=%s (via %s), target plate=%s, anchored to %s, shown=%s")
             :format(tostring(db and db.enabled), tostring(Mode()), shown, tostring(src),
                     tostring(type(plate) == "table"), anchorInfo, tostring(holder and holder:IsShown())))
-        if Mode() == "growl" then
-            print(("  Growl: id %s, %s; curves %s"):format(tostring(GrowlId()), tostring(growlInfo), Curves() and "yes" or "none"))
-        end
     end,
 }
 
