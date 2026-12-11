@@ -555,8 +555,10 @@ local function Update()
         holder:SetFrameLevel(level)
         holder:ClearAllPoints()
         if how == "sktools" then
-            -- our plate: a row over the bar's top edge, centred (scaled with the bar)
-            holder:SetPoint("CENTER", anchor, "TOP", 0, 0)
+            -- our plate: a row over the bar's top edge, centred (scaled with the bar); 30% of the
+            -- row's height over the bar, the rest above it
+            local ph = math.max(4, math.floor((db.size or 10) * ROW_K + 0.5))
+            holder:SetPoint("CENTER", anchor, "TOP", 0, ph * (0.5 - (ns.CLASSBAR_OVER or 0.3)))
         elseif how == "health bar" then
             -- no level found: sit just past the bar's right end
             holder:SetPoint("CENTER", anchor, "RIGHT", 16 + db.x, db.y)

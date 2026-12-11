@@ -263,8 +263,6 @@ local function Build(panel)
     end
     GameText(ns.ZoneText, "Zone text", L, 105,
         "Move the game's zone text: the area name you see entering a zone, with the sub-zone and PvP lines under it.")
-    GameText(ns.LootRoll, "Loot rolls", L + 230, 100,
-        "Move the game's loot roll window: the Need / Greed / Pass window for items that drop in a group.")
     GameText(ns.MessageLine, "Message line", L + 105, 120,
         "Move the game's message line: quest progress (\"Naga Spinefin slain: 1/9\") and the red errors "
         .. "(\"Out of range\") that share it.")
@@ -279,11 +277,26 @@ local function Build(panel)
     W.Header(panel, "Flight timer", L + 384, -334, 316)
     W.Note(panel, "On the flight exit button. Each route is learned the first time you fly it.", L + 360, -358, 340)
 
+    -- the chat window's boxes darker while the mouse is on it
+    local CH = function() return ns.ChatHover.Settings() or {} end
+    local cc = panel:Add(W.Check(panel, "", function() return ns.FeatureOn(CH()) end,
+        function(v) ns.SetFeatureOn(CH(), v); ns.ChatHover.Refresh() end, 22), L + 360, -385)
+    cc.tooltip = "The chat window's background and tab boxes fade darker while the mouse is on the chat, and back "
+        .. "when it leaves. The text and the box you type in stay as they are. Off, the game's own chat opacity "
+        .. "is put back. Berry Mode keeps its own on / off for this (off until you turn it on)."
+    W.Header(panel, "Chat hover", L + 384, -388, 316)
+    panel:Add(W.Slider(panel, "Idle", 0, 100, 5,
+        function() return CH().idle or 25 end,
+        function(v) CH().idle = v end, W.percentInt, 160), L + 360, -408)
+    panel:Add(W.Slider(panel, "Mouse on the chat", 0, 100, 5,
+        function() return CH().hover or 75 end,
+        function(v) CH().hover = v end, W.percentInt, 160), L + 540, -408)
+
     ------------------------------------------------------------------ all of them
     local rule = panel:CreateTexture(nil, "ARTWORK")
     rule:SetColorTexture(0.82, 0.68, 0.30, 0.35)
-    rule:SetSize(700, 1)
-    rule:SetPoint("TOPLEFT", panel, "TOPLEFT", L, -392)
+    rule:SetSize(330, 1)
+    rule:SetPoint("TOPLEFT", panel, "TOPLEFT", L, -386)
     local unlock = panel:Add(W.Check(panel, "Unlock widgets (drag to move, corner to resize)",
         function() return B().unlocked == true end,
         function(v)
@@ -291,8 +304,7 @@ local function Build(panel)
             if ns.PvPIcon then ns.PvPIcon.Refresh() end
             if ns.ZoneText then ns.ZoneText.Refresh() end
             if ns.MessageLine then ns.MessageLine.Refresh() end
-            if ns.LootRoll then ns.LootRoll.Refresh() end
-        end, 360), L, -404)
+        end, 330), L, -396)
     unlock.tooltip = "Shows the widgets with examples. Drag one to move it; drag its white corner to resize it. "
         .. "Untick when you are done."
     panel:Add(W.Button(panel, "Reset positions", 130, function()
@@ -300,16 +312,15 @@ local function Build(panel)
         if ns.PvPIcon then ns.PvPIcon.ResetPosition() end
         if ns.ZoneText then ns.ZoneText.ResetPosition() end
         if ns.MessageLine then ns.MessageLine.ResetPosition() end
-        if ns.LootRoll then ns.LootRoll.ResetPosition() end
         ns.Print("widget positions reset.")
-    end), L + 440, -400)
+    end), L, -422)
     panel:Add(W.Button(panel, "Debug to log", 120, function()
         ns.Report("widgets", function(out)
             BF.Debug(out)
             if ns.PvPIcon then ns.PvPIcon.Debug(out) end
-            if ns.LootRoll then ns.LootRoll.Debug(out) end
+            if ns.ChatHover then ns.ChatHover.Debug(out) end
         end, true)
-    end), L + 580, -400)
+    end), L + 140, -422)
 
     local oldSync = panel.OnSync
     function panel:OnSync()

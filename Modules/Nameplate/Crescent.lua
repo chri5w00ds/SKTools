@@ -234,7 +234,8 @@ local function Update()
         holder:SetFrameStrata(strata)
         holder:SetFrameLevel(level)
         holder:ClearAllPoints()
-        holder:SetPoint("CENTER", cacheAnchor, "TOP", 0, 0)
+        -- 30% of the sections' height over the bar, the rest above it
+        holder:SetPoint("CENTER", cacheAnchor, "TOP", 0, (db.height or 11) * (0.5 - (ns.CLASSBAR_OVER or 0.3)))
         Place(w)
     end
     Paint(zone)
@@ -281,17 +282,20 @@ end)
 
 -- how far above the bar's top edge the class bar reaches (combo points, or these sections), for
 -- the classes that have one; the debuff row sits above it (Plates.lua)
+-- how much of the class bar (combo points, range sections) lies over the health bar
+ns.CLASSBAR_OVER = 0.3
+
 function ns.ClassBarReach()
     local _, class = UnitClass("player")
     if class == "HUNTER" then
         if not (db and db.enabled) then return 0 end
-        return (db.height or 11) / 2 + 2
+        return (db.height or 11) * (1 - ns.CLASSBAR_OVER) + 2
     end
     if class == "ROGUE" or class == "DRUID" then
         local k = ns.Combo and ns.Combo.Settings and ns.Combo.Settings()
         if not (k and k.enabled) then return 0 end
         local _, _, ph = ns.Combo.Row(k.size)
-        return ph / 2 + 2
+        return ph * (1 - ns.CLASSBAR_OVER) + 2
     end
     return 0
 end

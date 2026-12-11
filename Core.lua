@@ -527,9 +527,10 @@ local DEBUG = {
     cd = function(out) if ns.Cooldowns and ns.Cooldowns.Debug then ns.Cooldowns.Debug(out) end end,
     box = function(out) if ns.ButtonBox and ns.ButtonBox.Probe then ns.ButtonBox.Probe(out) end end,
     quiver = function(out) if ns.Quiver then ns.Quiver.Debug(out) end end,
-    loot = function(out) if ns.LootRoll then ns.LootRoll.Debug(out) end end,
+    flight = function(out) if ns.FlightTimer then ns.FlightTimer.Debug(out) end end,
+    chat = function(out) if ns.ChatHover then ns.ChatHover.Debug(out) end end,
 }
-local DEBUG_LIST = "plates | platelist | icons | buffs | totems | cd | box | tracker | quiver"
+local DEBUG_LIST = "plates | platelist | icons | buffs | totems | cd | box | quiver | flight | chat"
 
 local function Help()
     ns.Print("version " .. tostring(ns.version) .. " - commands:")

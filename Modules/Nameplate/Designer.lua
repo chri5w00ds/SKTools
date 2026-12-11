@@ -706,7 +706,7 @@ local function Build(panel)
             local share, gap = ns.Combo.Row(k.size)
             local total = w * share
             local pw = (total - (n - 1) * gap) / n
-            part:ClearAllPoints(); part:SetSize(total + 4, ph + 4); part:SetPoint("CENTER", bar, "TOP", 0, 0)
+            part:ClearAllPoints(); part:SetSize(total + 4, ph + 4); part:SetPoint("CENTER", bar, "TOP", 0, ph * (0.5 - (ns.CLASSBAR_OVER or 0.3)))
             return function(i) return -total / 2 + pw / 2 + (i - 1) * (pw + gap), pw end
         end
         if has.combo then

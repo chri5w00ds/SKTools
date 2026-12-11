@@ -582,7 +582,7 @@ local DO = {
     end,
     unlock = function()
         -- the cooldown panes (and resource bars, pet frame) and the widgets (buff panes, PvP icon, zone text,
-        -- loot rolls) together
+        -- message line) together
         local cd = ns.Cooldowns and ns.Cooldowns.Settings()
         local bw = ns.Buffs and ns.Buffs.Settings()
         local on = not ((cd and cd.unlocked) or (bw and bw.unlocked))
@@ -592,7 +592,6 @@ local DO = {
         if ns.PvPIcon then ns.PvPIcon.Refresh() end
         if ns.ZoneText then ns.ZoneText.Refresh() end
         if ns.MessageLine then ns.MessageLine.Refresh() end
-        if ns.LootRoll then ns.LootRoll.Refresh() end
         ns.Print(on and "panes unlocked: drag them where you like." or "panes locked.")
     end,
 }

@@ -1880,7 +1880,8 @@ driver:SetScript("OnUpdate", function(_, elapsed)
     if slow >= 0.5 then
         slow = 0
         CheckActive()
-        EachActive(function(pl) QuietPlate(pl); PlaceCC(pl); ApplyScale(pl) end)
+        -- and aggro, in case the game sent no event for a plate (it tells "target", not always the plate)
+        EachActive(function(pl) QuietPlate(pl); PlaceCC(pl); ApplyScale(pl); Aggro(pl) end)
     end
 end)
 
@@ -1941,7 +1942,10 @@ driver:SetScript("OnEvent", function(_, event, unit, arg2, arg3)
     end
     local pl = unit and active[unit]
     local fn = UNIT_EVENTS[event]
-    if pl and fn then fn(pl) end
+    if pl and fn then fn(pl); return end
+    -- threat news about someone who is not a plate (you, a party member, "target"): which mobs are
+    -- on you may have changed on any plate, so every plate looks again
+    if event == "UNIT_THREAT_SITUATION_UPDATE" or event == "UNIT_THREAT_LIST_UPDATE" then EachActive(Aggro) end
 end)
 
 ----------------------------------------------------------------------

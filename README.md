@@ -170,6 +170,12 @@ Data files live in `Modules/ProfessionDB/Data/` and call
 Because of the GPLv3 data, the combined addon is licensed GPLv3 (`LICENSE.txt`).
 
 ## Changes
+- 3.35.11: Removed the loot roll mover (Widgets tab, Unlock UI, /skt debug loot); its saved settings are cleared and the game's roll window is left to the game.
+- 3.35.10: Chat hover: finds the chat window's background even where the game does not name its pieces, and sees the mouse on the window's button strip and through the frame's own mouse-over check; /skt debug chat says how it found the boxes, their opacity now, Berry Mode and whether it sees the mouse.
+- 3.35.9: Class bar (combo points, Hunter range sections): 30% of its height now lies over the health bar instead of half; the debuffs lift to match.
+- 3.35.8: Chat hover (Widgets tab): the chat window's background and tab boxes fade darker while the mouse is on the chat (25% idle, 75% on it, both sliders) and fade back when it leaves. The text and the box you type in are left alone; off, the game's own chat opacity is put back. Off in Berry Mode until turned on there. /skt debug chat.
+- 3.35.7: Class sets: the big icon (Bite, Primal Bite, the centre and right-hand big icons) is set in front of the small pair every time it is placed. Nameplates: aggro red is checked again when the game sends threat news about you or a party member rather than the plate, and every half second as a backstop. Loot rolls: once moved, put straight back whenever the game lays them out again (in combat, as the action bars change).
+- 3.35.6: Flight timer: routes flown before are no longer timed again. A moment off the taxi mid-flight (a loading screen, a hiccup) no longer ends the flight; a reload mid-flight keeps the route; where the flight master gives no current node, the zone you stand in names the take-off point. /skt debug flight lists the learned routes and what the last flight saw.
 - 3.35.5: The level number moved back to 1 px right of the box's middle (3.35.4 put it too far right).
 - 3.35.4: The smoke behind the combo points is even along the row (it was strongest in the middle), and the Hunter range sections have it too ("Smoke behind" in their settings). The level number is centred in the level box as it looks (it sat a little left).
 - 3.35.3: A soft dark smoke behind the combo points on the bar, so the red pips stand out on a red bar when you have aggro ("Smoke behind" on the combo points' settings; 0 = off).

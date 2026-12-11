@@ -940,6 +940,34 @@ end
 -- Placement and the update tick
 ----------------------------------------------------------------------
 
+-- Stacking, set every time the icons are placed: re-parenting a frame resets its level and the
+-- pieces made earlier keep the level they were made at, so each piece is set from its holder.
+-- The small icons sit on their holder; a big icon (and Shifting Power under it) sits on top of them.
+local BIG_ABOVE = 10
+local function Stamp(f, lvl)
+    if not f then return end
+    if f.gateClip and f:GetParent() == f.gateClip then
+        f.gateBar:SetFrameLevel(lvl)
+        f.gateClip:SetFrameLevel(lvl + 1)
+        lvl = lvl + 1
+    end
+    f:SetFrameLevel(lvl + 1)
+    if f.cd then f.cd:SetFrameLevel(lvl + 2) end
+end
+local function Layers(level)
+    holder:SetFrameLevel(level)
+    for _, f in ipairs(icons) do Stamp(f, level) end
+    rholder:SetFrameLevel(level)
+    for _, f in ipairs(ricons) do Stamp(f, level) end
+    for _, pair in ipairs({ { finHolder, fin }, { rfinHolder, rfin }, { cfinHolder, cfin } }) do
+        local h, big = pair[1], pair[2]
+        local b = level + BIG_ABOVE
+        h:SetFrameLevel(b)
+        Stamp(big.under, b)          -- Shifting Power, under the big icon
+        Stamp(big, b + 4)
+    end
+end
+
 local function HideRight()
     if rholder and rholder:IsShown() then
         for _, f in ipairs(ricons) do f.pulse:Stop() end
@@ -1259,6 +1287,7 @@ local function Update()
     else
         HideFinisher()
     end
+    Layers(level)
     state = "showing" .. (anyWanted and " stack" or "") .. (fin.wanted and (" + " .. kind) or "")
         .. ((anyRight or rfin.wanted) and " + right side" or "") .. (cfin.wanted and " + centre" or "")
 end
