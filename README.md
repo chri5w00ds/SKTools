@@ -164,12 +164,16 @@ Data files live in `Modules/ProfessionDB/Data/` and call
   Chances are vanilla 1.12 values and may differ on Forever.
 - Spawn points, vendors and quest-starter drops: [QuestieDB](https://github.com/Questie/QuestieDB) (GPLv3).
 - Minimap pins: HereBeDragons (a private, minimap-only copy; the world map pins are SKTools' own).
+- Flight masters and flight lengths (the flight timer's estimates): Polestar's TravelData.lua, generated
+  from the Blizzard Classic Era and WoW Forever client tables (GPL-3.0-or-later).
 - The Hunter range bar is based on RangeBar (Hunter) by AlwaysFourth (MIT, see
   `LICENSE-RangeBar-MIT.txt`).
 
 Because of the GPLv3 data, the combined addon is licensed GPLv3 (`LICENSE.txt`).
 
 ## Changes
+- 3.38.0: Flight timer: a route you have not flown yet is counted down from an estimate instead of counted up - the length of the shortest chain of flights from Polestar's flight data (67 flight masters, 288 flights, your faction's only), at the speed your own learned flights show (30 yards a second until you have one). Estimates show a ~ and "estimate"; on landing the real time is learned and used from then on. /skt debug flight shows the data and the speed in use. New file Modules/Widgets/FlightData.lua (a full game restart needed).
+- 3.37.0: Buff widgets: a Healer profile. The personal buffs' side slots have two profiles, Normal and Healer, each with its own buffs (Healer starts as a copy of Normal), and each slot says who it is for: you or your tank (as before), tank only, or you only - so Thorns can light up only when the tank loses it while you heal. The profile follows the group finder's role (Healer: Healer; Tank or Damage: Normal; no role: left as it is), which can be turned off; switch by hand with the Normal / Healer buttons on the Widgets tab or /skt healer.
 - 3.36.0: Focus frame (Resource bars > Focus frame): your focus in the pet frame's size and colours - name right-aligned above, health (level at the left) and power, and a cast bar under them only while it casts, as on the nameplates (yellow, deep orange when aimed at you, the icon at the right end with the spell's name, the colour receding to it). Your debuffs on it above and the buffs it cast on itself below, both right-aligned; a buff that makes it immune or turns your damage away (Divine Shield, Ice Block, Blessing of Protection, Deterrence...) gets a gold border and a gold shield. The game's focus frame steps aside meanwhile. Off in Berry Mode until turned on there.
 - 3.35.18: Hunter class bar: three pips spanning the combo points' width - Melee (red), Dead (yellow), Shoot (green), each lit only in its zone and black otherwise (all black out of range), with the combo points' frame and outline. Melee range marks (new, Nameplates > Level box): a short red mark mid-side in an enemy's level box while you are in melee range, between the 30-yard brackets and clear of the level number; for Warriors, Rogues, Hunters, Druids, Paladins and Shamans; off in Berry Mode until turned on there.
 - 3.35.17: Class bar: the combo pips' and Hunter sections' dark outlines no longer run together into one black bar; they are spaced with a clear gap of two pixels or more between them (whole pixels, so the gap holds as the plate moves).

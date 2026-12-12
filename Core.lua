@@ -542,6 +542,7 @@ local function Help()
     print("  /skt range help  - Hunter range checks: debug, watch, nameplate distance")
     print("  /skt debug " .. DEBUG_LIST .. "  - what that part sees, into the report log")
     print("  /skt cpu [seconds]  - how much CPU each part takes (10 seconds unless you say)")
+    print("  /skt healer  - switch the buff widgets between the Normal and Healer profiles")
     print("  /skt log  - the report log, to read and copy (/skt log clear empties it)")
     print("  /rl  - reload the UI")
 end
@@ -557,6 +558,8 @@ SlashCmdList.SKTOOLS = function(msg)
         if SKToolsProfessionDB and SKToolsProfessionDB.Command then SKToolsProfessionDB.Command(rest) end
     elseif word == "marks" and rest ~= "" then
         if ns.Marks and ns.Marks.Command then ns.Marks.Command(rest) end
+    elseif cmd == "healer" then
+        if ns.Buffs and ns.Buffs.ToggleHealer then ns.Buffs.ToggleHealer() end
     elseif word == "range" and rest ~= "" then
         if ns.RangeBar and ns.RangeBar.Command then ns.RangeBar.Command(rest) end
     elseif TAB_ALIASES[cmd] then

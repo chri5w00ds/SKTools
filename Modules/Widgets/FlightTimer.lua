@@ -79,6 +79,104 @@ end
 
 local function Key(from, to) return tostring(from) .. " > " .. tostring(to) end
 
+----------------------------------------------------------------------
+-- A route not flown yet: its time worked out from the flight data (FlightData.lua, from Polestar):
+-- the yards of the shortest chain of flights, at the speed your own learned flights show (30 yards a
+-- second until you have one), counted down with a "~" until you land and it is learned for real.
+----------------------------------------------------------------------
+
+local DEFAULT_SPY = 1 / 30        -- seconds a yard, before any flight of yours says otherwise
+local graph                       -- built once: names to node ids, and each node's flights
+local function MyFaction()
+    local f = Ask(_G.UnitFactionGroup, "player")
+    return f == "Alliance" and 1 or f == "Horde" and 2 or 3
+end
+local function Zone(name) return type(name) == "string" and (name:match(",%s*([^,]+)$") or name) or nil end
+local function Graph()
+    if graph then return graph end
+    local fd = ns.FlightData
+    graph = { byName = {}, byZone = {}, out = {}, nodes = {} }
+    if not fd then return graph end
+    for id, n in pairs(fd.nodes) do
+        graph.nodes[id] = n
+        local nm = n[2]:lower()
+        graph.byName[nm] = graph.byName[nm] or {}
+        table.insert(graph.byName[nm], id)
+        local z = Zone(n[2]):lower()
+        graph.byZone[z] = graph.byZone[z] or {}
+        table.insert(graph.byZone[z], id)
+    end
+    local f = fd.flights
+    for i = 1, #f - 2, 3 do
+        graph.out[f[i]] = graph.out[f[i]] or {}
+        graph.out[f[i]][f[i + 1]] = f[i + 2]
+    end
+    return graph
+end
+-- the node ids a name could be (your faction's first); a take-off point named by the zone you stood
+-- in matches the flight masters of that zone
+local function Ids(name, allowZone)
+    if type(name) ~= "string" then return {} end
+    local g, mine = Graph(), MyFaction()
+    local function Mine(list)
+        local out = {}
+        for _, id in ipairs(list or {}) do
+            local n = g.nodes[id]
+            local okClass = not n[3] or n[3] == select(2, UnitClass("player"))
+            if okClass and (n[1] == 3 or mine == 3 or n[1] == mine) then out[#out + 1] = id end
+        end
+        return out
+    end
+    local exact = Mine(g.byName[name:lower()])
+    if #exact > 0 or not allowZone then return exact end
+    local zone = Zone(name):lower()
+    local out = Mine(g.byZone[zone])
+    if #out == 0 and g.byZone[name:lower()] then out = Mine(g.byZone[name:lower()]) end
+    return out
+end
+-- the shortest chain of flights between two names: yards and hops (nil if there is none)
+local function Yards(from, to)
+    local g = Graph()
+    local starts, ends = Ids(from, true), Ids(to, false)
+    if #starts == 0 or #ends == 0 then return nil end
+    local goal = {}
+    for _, id in ipairs(ends) do goal[id] = true end
+    local dist, hops, done = {}, {}, {}
+    for _, id in ipairs(starts) do dist[id], hops[id] = 0, 0 end
+    while true do
+        local best
+        for id, d in pairs(dist) do
+            if not done[id] and (not best or d < dist[best]) then best = id end
+        end
+        if not best then return nil end
+        if goal[best] then return dist[best], hops[best] end
+        done[best] = true
+        for nb, y in pairs(g.out[best] or {}) do
+            local d = dist[best] + y
+            if not dist[nb] or d < dist[nb] then dist[nb], hops[nb] = d, hops[best] + 1 end
+        end
+    end
+end
+-- seconds a yard, from the routes you have flown (the middle of what they show)
+local spyCache                     -- (the last answer, for the debug line; worked out afresh each flight)
+local function SecondsPerYard()
+    local ratios = {}
+    for key, secs in pairs(Times()) do
+        local from, to = key:match("^(.-) > (.+)$")
+        local y = from and Yards(from, to)
+        if y and y > 300 and type(secs) == "number" and secs > 10 then ratios[#ratios + 1] = secs / y end
+    end
+    table.sort(ratios)
+    spyCache = #ratios > 0 and ratios[math.floor((#ratios + 1) / 2)] or DEFAULT_SPY
+    if #ratios > 0 then spyCache = math.max(1 / 60, math.min(1 / 15, spyCache)) end
+    return spyCache
+end
+local function Estimate(from, to)
+    local y = Yards(from, to)
+    if not y or y <= 0 then return nil end
+    return math.floor(y * SecondsPerYard() + 0.5)
+end
+
 local holder, Draw
 local function Start(resume)
     local route = picked
@@ -96,8 +194,12 @@ local function Start(resume)
     if route and route.from and route.to then
         flight.from, flight.to = route.from, route.to
         flight.known = Times()[Key(route.from, route.to)]
+        if not flight.known then
+            flight.known = Estimate(route.from, route.to)
+            flight.estimated = flight.known ~= nil
+        end
     end
-    last.start = { from = flight.from, to = flight.to, known = flight.known, how = route and route.how,
+    last.start = { from = flight.from, to = flight.to, known = flight.known, estimated = flight.estimated, how = route and route.how,
         resumed = flight.resumed, why = not route and "no pick seen at the flight master" or (not route.from and "no take-off point") or (not route.to and "no destination") or nil }
     Keep()
     if ns.Touch then ns.Touch("flight timer: flight started") end
@@ -114,7 +216,7 @@ local function Land()
         local took = GetTime() - f.start
         if took > 5 then
             Times()[Key(f.from, f.to)] = math.floor(took + 0.5)
-            if not f.known and ns.LogAdd then
+            if (not f.known or f.estimated) and ns.LogAdd then
                 ns.LogAdd("flight timer", { ("learned %s to %s: %d:%02d"):format(Short(f.from), Short(f.to),
                     math.floor(took / 60), math.floor(took % 60)) })
             end
@@ -169,7 +271,7 @@ local function Build()
         local gone = GetTime() - flight.start
         if flight.known then
             local left = math.max(0, flight.known - gone)
-            self.time:SetFormattedText("%d:%02d", math.floor(left / 60), math.floor(left % 60))
+            self.time:SetFormattedText(flight.estimated and "~%d:%02d" or "%d:%02d", math.floor(left / 60), math.floor(left % 60))
         else
             self.time:SetFormattedText("%d:%02d", math.floor(gone / 60), math.floor(gone % 60))
         end
@@ -202,7 +304,7 @@ Draw = function()
         h.cd:SetCooldown(flight.start, flight.known)
         h.cd:Show()
         h.up:Hide()
-        h.dest:SetText(flight.to and ("to " .. Short(flight.to)) or "")
+        h.dest:SetText(flight.to and ("to " .. Short(flight.to) .. (flight.estimated and " - estimate" or "")) or "")
     else
         h.cd:Hide()
         h.up:Show()
@@ -278,6 +380,7 @@ ns.FlightTimer = {
     Flight = function() return flight end,
     _Reset = function() flight, picked, offFor = nil, nil, 0 end,     -- (tests: as a reload forgets it)
     Times = Times,
+    Estimate = Estimate,
     Debug = function(out)
         local n = 0
         for _ in pairs(Times()) do n = n + 1 end
@@ -286,11 +389,15 @@ ns.FlightTimer = {
         local st = last.start
         if st then
             out(("last take-off: from %s (%s) to %s; %s%s"):format(tostring(st.from), tostring(st.how or "?"), tostring(st.to),
-                st.known and "known, counted down" or ("timed: " .. (st.why or "a route not flown before")),
+                st.estimated and ("estimated from the flight data: " .. tostring(st.known) .. " s")
+                    or st.known and "known, counted down" or ("timed: " .. (st.why or "a route not flown before")),
                 st.resumed and "; resumed after a reload" or ""))
         else
             out("no take-off seen since the last reload")
         end
+        out(("flight data: %d flight masters, %s a yard (%s)"):format((function() local n = 0
+            for _ in pairs(Graph().nodes) do n = n + 1 end return n end)(), ("%.4f s"):format(SecondsPerYard()),
+            spyCache == DEFAULT_SPY and "the default; it learns from your flights" or "from your flights"))
         local l = last.land
         if l then
             out(("last landing: %s to %s after %d:%02d%s"):format(tostring(l.from), tostring(l.to), math.floor(l.took / 60), l.took % 60,

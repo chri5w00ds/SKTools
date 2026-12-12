@@ -50,6 +50,31 @@ local function Build(panel)
         .. "Feed Pet (Hunters) when your pet is out and less than happy. "
         .. "Berry Mode keeps its own on / off for this (off until you turn it on).")
 
+    -- the profile: Normal or Healer (each its own side slots), switched by the group role or by hand
+    local WHO_WORD = { tank = "tank only", me = "you only" }
+    local profBtn = {}
+    local function ProfileColours()
+        local healer = BF.Healer()
+        for key, b in pairs(profBtn) do
+            local on = (key == "healer") == healer
+            local fs = b.GetFontString and b:GetFontString()
+            if fs then fs:SetTextColor(on and 1 or 0.6, on and 0.82 or 0.6, on and 0 or 0.6) end
+        end
+    end
+    profBtn.normal = W.Button(panel, "Normal", 76, function() BF.SetHealer(false); if panel.RedrawSlots then panel.RedrawSlots() end end)
+    profBtn.normal:SetPoint("TOPLEFT", panel, "TOPLEFT", L + 330, -4)
+    profBtn.healer = W.Button(panel, "Healer", 76, function() BF.SetHealer(true); if panel.RedrawSlots then panel.RedrawSlots() end end)
+    profBtn.healer:SetPoint("LEFT", profBtn.normal, "RIGHT", 4, 0)
+    for _, b in pairs(profBtn) do
+        b.tooltip = "The side slots have two profiles, Normal and Healer, each with its own buffs and who they are for. "
+            .. "Pick the one to show and to set up here (or type /skt healer)."
+    end
+    local auto = panel:Add(W.Check(panel, "By group role",
+        function() return BF.AutoRole() end,
+        function(v) BF.SetAutoRole(v); if panel.RedrawSlots then panel.RedrawSlots() end end, 130), L + 494, -5)
+    auto.tooltip = "Follow the role the group finder gives you: Healer switches to the Healer profile, Tank or Damage "
+        .. "to Normal. No role leaves it as it is, and a switch by hand holds until your role changes."
+
     -- the designer row
     local box = CreateFrame("Frame", nil, panel)
     box:SetSize(5 * SLOT + 4 * GAP + 40, SLOT + 46)
@@ -97,6 +122,11 @@ local function Build(panel)
             else
                 local v = BF.SlotValue(self.key)
                 GameTooltip:SetText(v == BF.NONE and "Empty" or v, 1, 1, 1)
+                local w = BF.SlotWho(self.key)
+                if v ~= BF.NONE and v ~= BF.REBIRTH and v ~= BF.FEED_PET then
+                    GameTooltip:AddLine(w == "tank" and "Lights up when your tank is missing it." or w == "me"
+                        and "Lights up when you are missing it." or "Lights up when you, or your tank, are missing it.", 0.8, 0.8, 0.8, true)
+                end
                 GameTooltip:AddLine("Click to choose (" .. SLOT_WORDS[self.key] .. ").", 0.8, 0.8, 0.8, true)
             end
             GameTooltip:Show()
@@ -123,9 +153,12 @@ local function Build(panel)
                 c.icon:SetTexture(empty and nil or BF.SlotIcon(v))
                 c.icon:SetShown(not empty)
                 c.plus:SetShown(empty)
-                c.caption:SetText(empty and "empty" or v)
+                local w = WHO_WORD[BF.SlotWho(key)]
+                local special = v == BF.REBIRTH or v == BF.FEED_PET
+                c.caption:SetText(empty and "empty" or (w and not special) and (v .. "\n(" .. w .. ")") or v)
             end
         end
+        ProfileColours()
     end
     panel.RedrawSlots = Redraw
 
@@ -151,6 +184,29 @@ local function Build(panel)
     picker.feed = W.Button(picker, "Feed Pet", 90, function() picker.Choose(BF.FEED_PET) end)
     picker.feed:SetPoint("LEFT", picker.rebirth, "RIGHT", 6, 0)
     do local ok, _, c = pcall(UnitClass, "player"); picker.feed:SetShown(ok and c == "HUNTER") end
+    -- who the slot is for (a buff you can put on others): you or your tank, your tank only, you only
+    picker.whoLabel = Label(picker, 10); picker.whoLabel:SetText("For:")
+    picker.whoLabel:SetPoint("LEFT", picker.feed, "RIGHT", 16, 0)
+    picker.who = {}
+    local prevWho
+    for _, e in ipairs({ { "both", "You or tank", 86 }, { "tank", "Tank only", 76 }, { "me", "You only", 70 } }) do
+        local b = W.Button(picker, e[2], e[3], function()
+            if picker.slot then BF.SetSlotWho(picker.slot, e[1]) end
+            picker.MarkWho()
+            if panel.RedrawSlots then panel.RedrawSlots() end
+        end)
+        b:SetPoint("LEFT", prevWho or picker.whoLabel, "RIGHT", prevWho and 4 or 6, 0)
+        b.key = e[1]
+        picker.who[#picker.who + 1] = b
+        prevWho = b
+    end
+    function picker.MarkWho()
+        local now = picker.slot and BF.SlotWho(picker.slot) or "both"
+        for _, b in ipairs(picker.who) do
+            local fs = b.GetFontString and b:GetFontString()
+            if fs then fs:SetTextColor(b.key == now and 1 or 0.6, b.key == now and 0.82 or 0.6, b.key == now and 0 or 0.6) end
+        end
+    end
     picker.none = Label(picker, 10); picker.none:SetPoint("TOPLEFT", 8, -56)
     picker.none:SetText("No helpful spells found in your spell book.")
     picker.cells = {}
@@ -179,7 +235,8 @@ local function Build(panel)
     function panel.OpenPicker(slot)
         picker.slot = slot
         local now = BF.SlotValue(slot)
-        picker.title:SetText("Personal buffs: " .. (SLOT_WORDS[slot] or slot))
+        picker.title:SetText("Personal buffs" .. (BF.Healer() and " (Healer profile)" or "") .. ": " .. (SLOT_WORDS[slot] or slot))
+        picker.MarkWho()
         local list = BF.Choices()
         picker.none:SetShown(#list == 0)
         for i, sp in ipairs(list) do
@@ -193,7 +250,7 @@ local function Build(panel)
         end
         for i = #list + 1, #picker.cells do picker.cells[i]:Hide() end
         local rows = math.max(1, math.ceil(#list / PER_ROW))
-        picker:SetSize(16 + PER_ROW * CELL, 64 + rows * CELL)
+        picker:SetSize(math.max(16 + PER_ROW * CELL, 600), 64 + rows * CELL)
         picker:Show()
     end
     panel.picker = picker

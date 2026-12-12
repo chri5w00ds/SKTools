@@ -23,6 +23,13 @@
   in the middle (centre-left when the count is even). Both panes can be moved
   and resized from the Widgets tab.
 
+  Two profiles for the side slots: Normal and Healer, each with its own
+  buffs, and for each slot who it is for - you and the tank (as it was), the
+  tank only (Thorns on the tank while you heal, not on you), or you only. The
+  profile follows the role the group finder gives you (Healer: the Healer
+  profile; Tank or Damage: Normal), unless that is turned off; the Widgets tab
+  and /skt healer switch it by hand.
+
   In combat the game may keep auras from addons: the panes then keep what they
   last knew until it can read them again.
 ---------------------------------------------------------------------------]]
@@ -67,7 +74,10 @@ ns.BUFF_DEFAULTS = {
     personal = { size = 36, point = "CENTER", x = 0, y = -180 },
     -- the missing class buffs pane has its own on / off (the one below is the personal pane's)
     missing  = { size = 30, point = "CENTER", x = 0, y = -230, enabled = true, berryEnabled = false },
-    slots    = {},                             -- [class] = { s1 = "Thorns", ... }
+    slots    = {},                             -- [class] = { s1 = "Thorns", s1who = "tank", ... } (Normal profile)
+    healerSlots = {},                          -- the same for the Healer profile
+    healer   = false,                          -- the Healer profile is the one in use
+    autoRole = true,                           -- follow the group finder's role (Healer / Tank or Damage)
     unlocked = false,                          -- the panes show their frames and can be moved / resized
     enabled  = true,
     berryEnabled = false,                      -- Berry Mode keeps its own switch, off until turned on
@@ -318,12 +328,23 @@ end
 -- What each pane should show
 ----------------------------------------------------------------------
 
+-- the side slots of the profile in use (the Healer profile starts as a copy of the Normal one)
 local function Slots()
-    local c = MyClass()
+    local c = MyClass() or "?"
     db.slots[c] = db.slots[c] or {}
-    return db.slots[c]
+    if not db.healer then return db.slots[c] end
+    db.healerSlots = db.healerSlots or {}
+    if not db.healerSlots[c] then
+        local copy = {}
+        for k, v in pairs(db.slots[c]) do copy[k] = v end
+        db.healerSlots[c] = copy
+    end
+    return db.healerSlots[c]
 end
 local function SlotValue(slot) return Slots()[slot] or NONE end
+-- who a slot is for: "both" (you, or your tank), "tank" (only your tank), "me" (only you)
+local WHO = { both = true, tank = true, me = true }
+local function SlotWho(slot) local w = Slots()[slot .. "who"]; return WHO[w] and w or "both" end
 
 -- the class buff: missing on you or anyone in range in your group?
 local function ClassShown()
@@ -348,8 +369,10 @@ local function ClassBuffNeeded()
     return false
 end
 
--- a side slot: missing on you, or (for a buff that can go on others) on your group's tank
-local function SideNeeded(value)
+-- a side slot: missing on you, or (for a buff that can go on others) on your group's tank; who says
+-- which of the two counts (Rebirth and Feed Pet are not about either)
+local function SideNeeded(value, who)
+    who = who or "both"
     if value == NONE then return false end
     if value == REBIRTH then
         local ok, why = RebirthState()
@@ -368,9 +391,12 @@ local function SideNeeded(value)
     end
     if not Known(value) then return false end
     local names = { [value] = true }
-    local mine = Has("player", names, value)
-    if mine == nil then return "unknown" end
-    if mine == false then return { key = value, name = value, icon = SpellIcon(value), who = "player" } end
+    if who ~= "tank" then
+        local mine = Has("player", names, value)
+        if mine == nil then return "unknown" end
+        if mine == false then return { key = value, name = value, icon = SpellIcon(value), who = "player" } end
+    end
+    if who == "me" then return false end
     for _, u in ipairs(Units()) do
         if not IsMe(u) and Usable(u) and IsTank(u) and OnOthers(value, u) and InRange(value, u) then
             local has = Has(u, names, value)
@@ -696,7 +722,7 @@ function Update()
     local left, right = {}, {}
     local unknown = class == "unknown"
     for _, slot in ipairs(SIDE) do
-        local need = SideNeeded(SlotValue(slot))
+        local need = SideNeeded(SlotValue(slot), SlotWho(slot))
         if need == "unknown" then unknown = true
         elseif need then
             if slot == "s1" or slot == "s2" then left[#left + 1] = need else right[#right + 1] = need end
@@ -798,13 +824,46 @@ driver:RegisterEvent("PLAYER_LOGIN")
 pcall(driver.RegisterUnitEvent or driver.RegisterEvent, driver, "UNIT_SPELLCAST_SENT", "player")
 pcall(driver.RegisterUnitEvent or driver.RegisterEvent, driver, "UNIT_SPELLCAST_SUCCEEDED", "player")
 pcall(driver.RegisterEvent, driver, "GROUP_ROSTER_UPDATE")
+pcall(driver.RegisterEvent, driver, "PLAYER_ROLES_ASSIGNED")
+pcall(driver.RegisterEvent, driver, "PLAYER_ENTERING_WORLD")
+
+-- the profile follows the group finder's role: Healer gives the Healer profile, Tank or Damage the
+-- Normal one, no role leaves it as it is. Only a change of role switches it (so a switch by hand holds
+-- until the role changes).
+local lastRole
+local function SetHealer(v, why)
+    v = v and true or false
+    if not db or db.healer == v then return end
+    db.healer = v
+    ns.Print(("buff widgets: %s profile%s"):format(v and "Healer" or "Normal", why and (" (" .. why .. ")") or ""))
+    if ns.WidgetsPanel and ns.WidgetsPanel.RedrawSlots then pcall(ns.WidgetsPanel.RedrawSlots) end
+    Update()
+end
+local function MyRole()
+    if not _G.UnitGroupRolesAssigned then return nil end
+    local ok, r = pcall(UnitGroupRolesAssigned, "player")
+    r = ok and Plain(r) or nil
+    return (r == "HEALER" or r == "TANK" or r == "DAMAGER") and r or nil
+end
+local function FollowRole()
+    if not db then return end
+    local role = MyRole()
+    if role == lastRole then return end
+    lastRole = role
+    if not db.autoRole or not role then return end
+    SetHealer(role == "HEALER", "your group role: " .. (role == "HEALER" and "Healer" or role == "TANK" and "Tank" or "Damage"))
+end
 driver:SetScript("OnEvent", function(_, event, unit, a, b, c)
     if event == "PLAYER_LOGIN" then
         local root = ns.InitDB().range
         root.buffs = root.buffs or {}
         DeepFill(root.buffs, ns.BUFF_DEFAULTS)
         db = root.buffs
+        lastRole = nil
+        FollowRole()
         Update()
+    elseif event == "PLAYER_ROLES_ASSIGNED" or event == "PLAYER_ENTERING_WORLD" then
+        FollowRole()
     elseif event == "UNIT_SPELLCAST_SENT" then
         -- unit, target name, cast id, spell id
         if unit ~= "player" then return end
@@ -822,6 +881,7 @@ driver:SetScript("OnEvent", function(_, event, unit, a, b, c)
         local here = { player = true }
         for _, u in ipairs(Units()) do here[Person(u)] = true end
         for p in pairs(known) do if not here[p] then known[p] = nil end end
+        FollowRole()
         Update()
     end
 end)
@@ -871,6 +931,24 @@ ns.Buffs = {
         Slots()[slot] = (value ~= NONE) and value or nil
         Update()
     end,
+    SlotWho = function(slot) return db and SlotWho(slot) or "both" end,
+    SetSlotWho = function(slot, who)
+        if not db then return end
+        Slots()[slot .. "who"] = (WHO[who] and who ~= "both") and who or nil
+        Update()
+    end,
+    -- the profile: Healer or Normal (by hand; the group role switches it too, unless turned off)
+    Healer = function() return db and db.healer == true or false end,
+    SetHealer = function(v) SetHealer(v, "by hand") end,
+    ToggleHealer = function() if db then SetHealer(not db.healer, "by hand") end end,
+    AutoRole = function() return db and db.autoRole ~= false or false end,
+    SetAutoRole = function(v)
+        if not db then return end
+        db.autoRole = v and true or false
+        lastRole = nil
+        FollowRole()
+    end,
+    FollowRole = FollowRole,
     SlotIcon = function(value)
         if not value or value == NONE then return nil end
         return SpellIcon(value)
@@ -888,6 +966,8 @@ ns.Buffs = {
     Arrange = Arrange,
     Debug = function(print)
         print(("buff widgets: personal %s; missing class buffs %s"):format(state.personal, state.missing))
+        print(("  profile: %s (group role %s; following it %s)"):format(db and db.healer and "Healer" or "Normal",
+            tostring(MyRole() or "none"), db and db.autoRole ~= false and "on" or "off"))
         local class = db and ClassBuffNeeded()
         print(("  class buff: %s"):format(not ClassShown() and "left out in the settings" or class == nil and "none for your class (or not learned)"
             or class == false and "everyone has it" or class == "unknown" and "can't tell (auras hidden)"
@@ -895,8 +975,8 @@ ns.Buffs = {
         for _, slot in ipairs(SIDE) do
             local v = db and SlotValue(slot) or NONE
             if v ~= NONE then
-                local need = SideNeeded(v)
-                print(("  %s: %s, %s"):format(slot, v, need == false and "not needed" or need == "unknown" and "can't tell"
+                local need = SideNeeded(v, SlotWho(slot))
+                print(("  %s: %s (%s), %s"):format(slot, v, SlotWho(slot), need == false and "not needed" or need == "unknown" and "can't tell"
                     or (need.tank and "your tank needs it" or need.why or "you need it")))
             end
         end
