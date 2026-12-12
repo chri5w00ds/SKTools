@@ -982,6 +982,24 @@ local function ApplyScale(pl)
     local pe = pl.plate.GetEffectiveScale and pl.plate:GetEffectiveScale()
     local ue = UIParent and UIParent.GetEffectiveScale and UIParent:GetEffectiveScale()
     local want
+    -- the game shrinks a plate to almost nothing for a moment (as it hides it, or before it grows it
+    -- in): scaling ours up to match drew a huge bar across the screen for a frame, and left it off
+    -- screen until something redrew the plate. Then ours just hides, until the plate is a sane size.
+    if type(pe) == "number" and type(ue) == "number" and ue > 0 then
+        local r = pe / ue
+        local odd = pe <= 0 or r < 0.2 or r > 5
+        if odd then
+            if not pl.scaleHidden then
+                pl.scaleHidden = true
+                pl.frame:SetAlpha(0)
+            end
+            pl.lastPe = nil
+            return
+        elseif pl.scaleHidden then
+            pl.scaleHidden = nil
+            if not pl.holdAge then pl.frame:SetAlpha(pl.wantAlpha or 1) end
+        end
+    end
     if type(pe) == "number" and pe > 0 and type(ue) == "number" and ue > 0 then
         -- nothing moved since last frame: nothing to do (this runs every frame for every plate)
         if pe == pl.lastPe and ue == pl.lastUe and pl.wantScale == pl.lastWant then
@@ -1124,7 +1142,7 @@ local function Static(pl)
     pl.wantScale = (target and db.targetScale or 1) * (db.scale or 1)
     -- your target and the action-targeting (soft) target are solid, the rest a little see-through
     pl.wantAlpha = (target or soft) and 1 or (db.dimAlpha or 1)
-    if not pl.holdAge then pl.frame:SetAlpha(pl.wantAlpha) end
+    if not pl.holdAge and not pl.scaleHidden then pl.frame:SetAlpha(pl.wantAlpha) end
     ApplyScale(pl)
     if target then
         pl.border:SetTexture(MEDIA .. "PlateBorderThick")
@@ -1813,7 +1831,7 @@ function Add(unit)
     pl.unit = unit
     active[unit] = pl
     -- invisible until the next frame has sized it: no pop in at the wrong size
-    pl.holdAge, pl.stable, pl.lastPe = 0, 0, nil
+    pl.holdAge, pl.stable, pl.lastPe, pl.scaleHidden = 0, 0, nil, nil
     pl.frame:SetAlpha(0)
     Refresh(pl)
     -- Marks may have drawn this plate before we existed: have it redo the plate, now beside our bar
@@ -1984,7 +2002,7 @@ driver:SetScript("OnUpdate", function(_, elapsed)
             -- a plate each time a mob crosses the edge of the screen, and a moving mob's plate never
             -- settles, so the bar kept lagging behind, e.g. behind Questie's icon on the same plate.)
             pl.holdAge = nil
-            pl.frame:SetAlpha(pl.wantAlpha or 1)
+            if not pl.scaleHidden then pl.frame:SetAlpha(pl.wantAlpha or 1) end
         end
         -- action targeting: Blizzard re-selects, re-scales and re-lights plates each time the soft
         -- target moves; for a moment after that, keep its own plate hidden and ours the right size
@@ -2017,7 +2035,9 @@ driver:SetScript("OnUpdate", function(_, elapsed)
         slow = 0
         CheckActive()
         -- and aggro, in case the game sent no event for a plate (it tells "target", not always the plate)
-        EachActive(function(pl) QuietPlate(pl); PlaceCC(pl); ApplyScale(pl); Aggro(pl) end)
+        -- and health: a plate added before the game knows the mob's health drew an empty bar until
+        -- the first hit sent an update
+        EachActive(function(pl) QuietPlate(pl); PlaceCC(pl); ApplyScale(pl); Aggro(pl); pcall(Health, pl) end)
     end
 end)
 
