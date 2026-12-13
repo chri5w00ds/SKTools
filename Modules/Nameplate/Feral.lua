@@ -944,6 +944,9 @@ end
 -- pieces made earlier keep the level they were made at, so each piece is set from its holder.
 -- The small icons sit on their holder; a big icon (and Shifting Power under it) sits on top of them.
 local BIG_ABOVE = 10
+-- the centre big icon goes above the combo points too (they sit 30 or more over the plate's bar)
+local CENTRE_ABOVE = 45
+local laidAt, laidPlate          -- the plate level the stack was last stacked from, and that plate
 local function Stamp(f, lvl)
     if not f then return end
     if f.gateClip and f:GetParent() == f.gateClip then
@@ -955,13 +958,14 @@ local function Stamp(f, lvl)
     if f.cd then f.cd:SetFrameLevel(lvl + 2) end
 end
 local function Layers(level)
+    laidAt = level
     holder:SetFrameLevel(level)
     for _, f in ipairs(icons) do Stamp(f, level) end
     rholder:SetFrameLevel(level)
     for _, f in ipairs(ricons) do Stamp(f, level) end
     for _, pair in ipairs({ { finHolder, fin }, { rfinHolder, rfin }, { cfinHolder, cfin } }) do
         local h, big = pair[1], pair[2]
-        local b = level + BIG_ABOVE
+        local b = level + (h == cfinHolder and CENTRE_ABOVE or BIG_ABOVE)
         h:SetFrameLevel(b)
         Stamp(big.under, b)          -- Shifting Power, under the big icon
         Stamp(big, b + 4)
@@ -1188,6 +1192,7 @@ local function Update()
     if not anyWanted and not fin.wanted and not anyRight and not rfin.wanted and not cfin.wanted then return Hide("nothing to show") end
     local hb = ns.Combo and ns.Combo.HealthBar and ns.Combo.HealthBar(plate)
     local level, strata = (plate:GetFrameLevel() or 1) + 20, plate:GetFrameStrata() or "MEDIUM"
+    laidPlate = plate
     if anyWanted or anyRight or fin.wanted then Layout() end
 
     if anyWanted then
@@ -1295,6 +1300,12 @@ end
 local driver = CreateFrame("Frame")
 local acc = 0
 driver:SetScript("OnUpdate", function(_, elapsed)
+    -- every frame: the game re-sorts plates as they move; the stack (and the centre icon over the
+    -- combo points) follows the plate's level at once, not at the next update
+    if laidAt and holder and (holder:IsShown() or (cfinHolder and cfinHolder:IsShown())) and type(laidPlate) == "table" and laidPlate.GetFrameLevel then
+        local lv = (laidPlate:GetFrameLevel() or 1) + 20
+        if lv ~= laidAt then Layers(lv) end
+    end
     acc = acc + elapsed
     if acc < 0.1 then return end
     acc = 0

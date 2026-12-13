@@ -137,7 +137,9 @@ local MELEE_SPELLS = {
                               -- Forever reports it in range at any distance)
     1752, 2098,               -- Rogue:   Sinister Strike, Eviscerate
     772, 1715, 7386,          -- Warrior: Rend, Hamstring, Sunder Armor
-    1082, 5211, 1822,         -- Druid:   Claw, Bash, Rake
+    1082, 5211, 1822,         -- Druid:   Claw, Bash, Rake,
+    5221, 22568, 779,         --          Shred, Ferocious Bite, Swipe (Bear Form),
+    6785, 9005,               --          Ravage, Pounce (Maul is "on next swing": left out)
     6603,                     -- Attack (Forever's smart auto attack), last resort
 }
 local SHOT_SPELLS  = { 75, 3044, 1978, 5116, 20736, 2643, 19434 } -- Auto Shot, Arcane, Serpent Sting, Concussive, Distracting, Multi, Aimed
@@ -288,14 +290,16 @@ local function GetSpellName(id)
 end
 
 local function SpellKnown(id)
+    -- either one saying yes is enough (one of them misses ranks or form abilities on some clients)
     if _G.IsSpellKnown then
         local ok, res = pcall(_G.IsSpellKnown, id)
-        if ok then return res and true or false end
+        if ok and res then return true end
     end
     if _G.IsPlayerSpell then
         local ok, res = pcall(_G.IsPlayerSpell, id)
-        if ok then return res and true or false end
+        if ok and res then return true end
     end
+    if _G.IsSpellKnown or _G.IsPlayerSpell then return false end
     return true   -- can't tell: keep it, the range check just returns nil
 end
 
@@ -471,9 +475,15 @@ local function GetRangeInfo(unit)
     -- nameplate (plates proven to work, so the target is beyond plate range)
     -- is a lie
     local plateNow = NameplateVisible(unit)
+    -- only a shot or the 100 yd check proves a melee check lies: those get it ignored for good. A
+    -- missing nameplate only makes this one reading doubtful (the target's plate is often off screen
+    -- or hidden in melee, with the camera close): it is not believed now, but not banned (banning it
+    -- for good switched a Druid's Claw, and the melee marks with it, off forever).
     local function Contradicted()
         return shootable == true or longCheck == false
-            or (nameplateOK and plateSeenOnTarget and plateNow == false)
+    end
+    if melee == true and not Contradicted() and nameplateOK and plateSeenOnTarget and plateNow == false then
+        melee = nil
     end
     if melee == true and Contradicted() then
         meleeBad[meleeName] = true
@@ -773,6 +783,9 @@ driver:SetScript("OnEvent", function(_, event, arg1, arg2, _, _, school)
         end
         for _, k in ipairs(OLD_BAR_KEYS) do db[k] = nil end
         db.meleeBad = db.meleeBad or {}   -- learned once, remembered after
+        -- 3.38.3: what was banned by a missing nameplate alone is forgotten (a shot or the 100 yd
+        -- check will ban a lying one again)
+        if not db.meleeBadReset then db.meleeBad = {}; db.meleeBadReset = true end
         meleeBad = db.meleeBad
         Layout()
     elseif event == "PLAYER_LOGIN" then
@@ -827,6 +840,15 @@ ns.RangeBar = {
     -- unit asks the melee abilities you know, skipping any caught answering at every distance.
     InMelee = function(unit)
         if not unit then return nil end
+        -- a check the game answers with a hidden yes / no: handed on as it is (the marks can show it)
+        for i = 1, #meleeNames do
+            local name = meleeNames[i]
+            if not meleeBad[name] and C_Spell_IsSpellInRange then
+                local ok, raw = pcall(C_Spell_IsSpellInRange, name, unit)
+                if ok and raw ~= nil and issecret(raw) then return raw, "hidden" end
+                if ok and raw ~= nil then break end
+            end
+        end
         if IsHunter() and UnitIsUnit and UnitIsUnit(unit, "target") then
             local ok, z = pcall(GetRangeInfo, "target")
             if ok and z and z ~= "UNKNOWN" then return z == "MELEE" end

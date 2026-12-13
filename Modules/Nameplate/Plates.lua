@@ -1970,8 +1970,14 @@ local function R30Draw(pl)
     elseif r:IsShown() then r:Hide() end
     local m = pl.lv.melee
     if m then
-        local near = MeleeOn() and pl.unit and ns.RangeBar and ns.RangeBar.InMelee and ns.RangeBar.InMelee(pl.unit) == true
-        if near then
+        local v, how
+        if MeleeOn() and pl.unit and ns.RangeBar and ns.RangeBar.InMelee then v, how = ns.RangeBar.InMelee(pl.unit) end
+        if how == "hidden" and m.SetAlphaFromBoolean then
+            -- the game keeps the answer hidden from addons: shown through it all the same
+            if not m:IsShown() then m:Show() end
+            pcall(m.SetAlphaFromBoolean, m, v, 1, 0)
+        elseif v == true then
+            m:SetAlpha(1)
             if not m:IsShown() then m:Show() end
         elseif m:IsShown() then m:Hide() end
     end
