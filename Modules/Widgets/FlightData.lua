@@ -12,7 +12,7 @@
 local ADDON_NAME, ns = ...
 
 ns.FlightData = {
-    -- id = { faction, name[, class] }
+    -- id = { faction, name[, class, its flight master's npc id] }
     nodes = {
         [2] = { 1, "Stormwind, Elwynn" },
         [4] = { 1, "Sentinel Hill, Westfall" },
@@ -59,8 +59,8 @@ ns.FlightData = {
         [56] = { 2, "Stonard, Swamp of Sorrows" },
         [58] = { 2, "Zoram'gar Outpost, Ashenvale" },
         [61] = { 2, "Splintertree Post, Ashenvale" },
-        [62] = { 1, "Nighthaven, Moonglade", "DRUID" },
-        [63] = { 2, "Nighthaven, Moonglade", "DRUID" },
+        [62] = { 1, "Nighthaven, Moonglade", "DRUID", 11800 },     -- (then the flight master's npc id: a class
+        [63] = { 2, "Nighthaven, Moonglade", "DRUID", 11798 },     --  flight is taken by talking, not on the map)
         [64] = { 1, "Talrendis Point, Azshara" },
         [65] = { 1, "Talonbranch Glade, Felwood" },
         [66] = { 1, "Chillwind Camp, Western Plaguelands" },

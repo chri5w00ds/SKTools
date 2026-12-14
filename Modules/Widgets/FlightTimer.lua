@@ -178,9 +178,33 @@ local function Estimate(from, to)
 end
 
 local holder, Draw
+-- a class flight (the Druids' from Nighthaven, Moonglade) is taken by talking to its flight master,
+-- not on the flight map, so no destination is picked there: the flight master you last spoke to
+-- names the route, from its own node to the one place it flies
+local spoke                       -- { npc = id, at = time } of the last NPC you talked to
+local function NpcId(guid)
+    if type(guid) ~= "string" then return nil end
+    local id = guid:match("^Creature%-%d+%-%d+%-%d+%-%d+%-(%d+)%-") or guid:match("^Vehicle%-%d+%-%d+%-%d+%-%d+%-(%d+)%-")
+    return tonumber(id)
+end
+local function ClassRoute()
+    if not (spoke and GetTime() - spoke.at < 120) then return nil end
+    local g = Graph()
+    for id, n in pairs(g.nodes) do
+        if n[4] == spoke.npc then
+            local dest, count = nil, 0
+            for to in pairs(g.out[id] or {}) do dest = to; count = count + 1 end
+            if count == 1 and g.nodes[dest] then
+                return { from = n[2], to = g.nodes[dest][2], how = "the class flight master you spoke to" }
+            end
+        end
+    end
+end
+
 local function Start(resume)
     local route = picked
     picked = nil
+
     flight = { start = GetTime() }
     offFor = 0
     -- a reload mid-flight: the route saved for the character, timed from when it really started
@@ -191,6 +215,8 @@ local function Start(resume)
         flight.cut = c.cut
         flight.resumed = true
     end
+    if not route then route = ClassRoute() end
+    spoke = nil
     if route and route.from and route.to then
         flight.from, flight.to = route.from, route.to
         flight.known = Times()[Key(route.from, route.to)]
@@ -335,7 +361,8 @@ end
 
 local f = CreateFrame("Frame")
 f:RegisterEvent("PLAYER_LOGIN")
-for _, e in ipairs({ "PLAYER_CONTROL_LOST", "PLAYER_CONTROL_GAINED", "PLAYER_ENTERING_WORLD", "UPDATE_BONUS_ACTIONBAR" }) do
+for _, e in ipairs({ "PLAYER_CONTROL_LOST", "PLAYER_CONTROL_GAINED", "PLAYER_ENTERING_WORLD", "UPDATE_BONUS_ACTIONBAR",
+    "GOSSIP_SHOW" }) do
     pcall(f.RegisterEvent, f, e)
 end
 local poll = 0
@@ -356,6 +383,11 @@ f:SetScript("OnUpdate", function(_, elapsed)
     elseif picked and not on and GetTime() - picked.at > 15 then picked = nil end   -- never took off
 end)
 f:SetScript("OnEvent", function(_, event)
+    if event == "GOSSIP_SHOW" then
+        local id = NpcId(Ask(_G.UnitGUID, "npc"))
+        if id then spoke = { npc = id, at = GetTime() } end
+        return
+    end
     if event == "PLAYER_LOGIN" then
         local root = ns.InitDB().range
         root.flight = root.flight or {}
